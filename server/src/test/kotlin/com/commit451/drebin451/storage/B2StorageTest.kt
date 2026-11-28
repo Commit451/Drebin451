@@ -42,12 +42,38 @@ class B2StorageTest {
     @Test
     fun `missing credentials fail with actionable message`() {
         val error = assertFailsWith<IllegalStateException> {
-            B2StorageConfig.fromEnv(emptyMap())
+            B2StorageConfig.fromEnv(emptyMap(), bundled = emptyMap())
         }
 
         assertEquals(
             "Missing Backblaze B2 credentials: set B2_KEY_ID and B2_APPLICATION_KEY",
             error.message,
         )
+    }
+
+    @Test
+    fun `bundled B2 credentials work without environment`() {
+        val config = B2StorageConfig.fromEnv(
+            env = emptyMap(),
+            bundled = mapOf("B2_KEY_ID" to "bundled-id", "B2_APPLICATION_KEY" to "bundled-key"),
+        )
+
+        assertEquals("bundled-id", config.keyId)
+        assertEquals("bundled-key", config.applicationKey)
+    }
+
+    @Test
+    fun `legacy AWS environment credentials override bundle`() {
+        val config = B2StorageConfig.fromEnv(
+            env = mapOf(
+                "B2_KEY_ID" to " ",
+                "AWS_ACCESS_KEY_ID" to "runtime-id",
+                "AWS_SECRET_ACCESS_KEY" to "runtime-key",
+            ),
+            bundled = mapOf("B2_KEY_ID" to "bundled-id", "B2_APPLICATION_KEY" to "bundled-key"),
+        )
+
+        assertEquals("runtime-id", config.keyId)
+        assertEquals("runtime-key", config.applicationKey)
     }
 }

@@ -101,14 +101,20 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Prepare GCP deploy and Firebase Admin credentials
+      - name: Prepare deploy credentials and bundled server keys
         env:
           GCP_DEPLOY_SERVICE_ACCOUNT_JSON_BASE64: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_JSON_BASE64 }}
           FIREBASE_ADMIN_JSON_BASE64: ${{ secrets.FIREBASE_ADMIN_JSON_BASE64 }}
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          DREBIN451_CRON_SECRET: ${{ secrets.DREBIN451_CRON_SECRET }}
         run: scripts/prepare-build-secrets.sh server
 
-      - name: Build fat jar
-        run: ./gradlew :server:shadowJar
+      # This jar contains production credentials. Keep it out of shared caches and public artifacts.
+      - name: Build private server jar with bundled keys
+        run: ./gradlew :server:shadowJar -PembedServerSecrets=true --no-build-cache --no-configuration-cache
 
       - name: Setup gcloud CLI
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
@@ -117,52 +123,6 @@ jobs:
         run: |
           gcloud auth activate-service-account --key-file="$GOOGLE_APPLICATION_CREDENTIALS"
           gcloud config set project "${{ env.PROJECT_ID }}"
-
-      - name: Sync runtime secrets to Secret Manager
-        env:
-          FIREBASE_ADMIN_JSON_BASE64: ${{ secrets.FIREBASE_ADMIN_JSON_BASE64 }}
-          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
-          B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
-          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
-          DREBIN451_CRON_SECRET: ${{ secrets.DREBIN451_CRON_SECRET }}
-        run: |
-          set -euo pipefail
-
-          sync_secret() {
-            secret_name="$1"
-            variable_name="$2"
-            value="${!variable_name:-}"
-            if [ -z "$value" ]; then
-              echo "Required GitHub Actions secret $variable_name is missing." >&2
-              exit 1
-            fi
-            if ! gcloud secrets describe "$secret_name" \
-              --project "${{ env.PROJECT_ID }}" >/dev/null 2>&1
-            then
-              echo "Required pre-provisioned Secret Manager secret $secret_name is missing." >&2
-              exit 1
-            fi
-            current_value="$(
-              gcloud secrets versions access latest \
-                --secret "$secret_name" \
-                --project "${{ env.PROJECT_ID }}" 2>/dev/null || true
-            )"
-            if [ "$current_value" = "$value" ]; then
-              echo "$secret_name is already current."
-              return
-            fi
-            printf '%s' "$value" | gcloud secrets versions add "$secret_name" \
-              --project "${{ env.PROJECT_ID }}" \
-              --data-file=- >/dev/null
-          }
-
-          sync_secret drebin451-firebase-admin-json-base64 FIREBASE_ADMIN_JSON_BASE64
-          sync_secret drebin451-b2-key-id B2_KEY_ID
-          sync_secret drebin451-b2-application-key B2_APPLICATION_KEY
-          sync_secret drebin451-stripe-secret-key STRIPE_SECRET_KEY
-          sync_secret drebin451-stripe-webhook-secret STRIPE_WEBHOOK_SECRET
-          sync_secret drebin451-cron-secret DREBIN451_CRON_SECRET
 
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "${{ env.REGION }}-docker.pkg.dev" --quiet
@@ -204,9 +164,9 @@ jobs:
             --concurrency 2 \
             --max-instances 5 \
             --timeout 3600 \
-            --remove-env-vars "B2_KEY_ID,B2_APPLICATION_KEY" \
-            --update-env-vars "PUBLIC_BASE_URL=${{ env.PUBLIC_BASE_URL }},STRIPE_RETURN_URL=${{ env.STRIPE_RETURN_URL }},STRIPE_CHECKOUT_SUCCESS_URL=${{ env.STRIPE_CHECKOUT_SUCCESS_URL }},STRIPE_CHECKOUT_CANCEL_URL=${{ env.STRIPE_CHECKOUT_CANCEL_URL }},STRIPE_PORTAL_RETURN_URL=${{ env.STRIPE_PORTAL_RETURN_URL }},STRIPE_PRO_PRICE_ID=$STRIPE_PRO_PRICE_ID,B2_BUCKET=${{ env.B2_BUCKET }},B2_ENDPOINT=${{ env.B2_ENDPOINT }},B2_REGION=${{ env.B2_REGION }},FIREBASE_STORAGE_BUCKET=${{ env.FIREBASE_STORAGE_BUCKET }},DREBIN451_FIREBASE_WEB_API_KEY=$DREBIN451_FIREBASE_WEB_API_KEY" \
-            --update-secrets "FIREBASE_SERVICE_ACCOUNT_BASE64=drebin451-firebase-admin-json-base64:latest,B2_KEY_ID=drebin451-b2-key-id:latest,B2_APPLICATION_KEY=drebin451-b2-application-key:latest,STRIPE_SECRET_KEY=drebin451-stripe-secret-key:latest,STRIPE_WEBHOOK_SECRET=drebin451-stripe-webhook-secret:latest,DREBIN451_CRON_SECRET=drebin451-cron-secret:latest"
+            --clear-secrets \
+            --remove-env-vars "FIREBASE_SERVICE_ACCOUNT_BASE64,FIREBASE_SERVICE_ACCOUNT,FIREBASE_SERVICE_ACCOUNT_PATH,B2_KEY_ID,B2_APPLICATION_KEY,AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,STRIPE_SECRET_KEY,STRIPE_WEBHOOK_SECRET,DREBIN451_CRON_SECRET,CRON_SECRET" \
+            --update-env-vars "PUBLIC_BASE_URL=${{ env.PUBLIC_BASE_URL }},STRIPE_RETURN_URL=${{ env.STRIPE_RETURN_URL }},STRIPE_CHECKOUT_SUCCESS_URL=${{ env.STRIPE_CHECKOUT_SUCCESS_URL }},STRIPE_CHECKOUT_CANCEL_URL=${{ env.STRIPE_CHECKOUT_CANCEL_URL }},STRIPE_PORTAL_RETURN_URL=${{ env.STRIPE_PORTAL_RETURN_URL }},STRIPE_PRO_PRICE_ID=$STRIPE_PRO_PRICE_ID,B2_BUCKET=${{ env.B2_BUCKET }},B2_ENDPOINT=${{ env.B2_ENDPOINT }},B2_REGION=${{ env.B2_REGION }},FIREBASE_STORAGE_BUCKET=${{ env.FIREBASE_STORAGE_BUCKET }},DREBIN451_FIREBASE_WEB_API_KEY=$DREBIN451_FIREBASE_WEB_API_KEY"
 
       - name: Configure nightly Stripe reconciliation
         env:
@@ -248,6 +208,14 @@ jobs:
             --location="${{ env.REGION }}" \
             --project="${{ env.PROJECT_ID }}" \
             --format='table(name.basename(),schedule,timeZone,state,httpTarget.uri)'
+
+      - name: Remove private build material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/drebin451-runtime-secrets.json" \
+            "$RUNNER_TEMP/drebin451-firebase-adminsdk.json" \
+            "$RUNNER_TEMP/drebin451-github-actions-deploy.json"
+          rm -rf server/build
 
   build-android:
     needs: [test, changes]

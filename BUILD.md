@@ -52,10 +52,12 @@ out of the source repository so forks can use their own Firebase project.
 
 Set Firebase Admin credentials using one of these fallbacks, in precedence order:
 
-- `FIREBASE_SERVICE_ACCOUNT_BASE64` — base64-encoded service-account JSON (production contract)
+- `FIREBASE_SERVICE_ACCOUNT_BASE64` — base64-encoded service-account JSON
 - `FIREBASE_SERVICE_ACCOUNT` — raw JSON
 - `FIREBASE_SERVICE_ACCOUNT_PATH` — path to a local JSON file
+- bundled server credentials, when explicitly built by the production workflow
 - ignored `server/src/main/resources/drebin451-firebase-adminsdk.json`
 
-The local JSON file is explicitly excluded from server resources and Docker build context, so it is
-never packaged into the fat jar or container image.
+The local JSON file is explicitly excluded from server resources and Docker build context. Normal
+server builds contain no bundled credentials. The trusted GitHub Actions deployment explicitly
+embeds its six runtime keys in the private server fat jar; see [docs/secrets.md](docs/secrets.md).

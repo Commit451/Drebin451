@@ -93,13 +93,10 @@ private const val DEEP_LINK_BASE = "https://drebin451.com"
 
 private val PasswordResetRequestJson = Json { ignoreUnknownKeys = true }
 
-internal fun configuredCronSecret(env: Map<String, String> = System.getenv()): String? =
-    env["DREBIN451_CRON_SECRET"]
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-        ?: env["CRON_SECRET"]
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+internal fun configuredCronSecret(
+    env: Map<String, String> = System.getenv(),
+    bundled: Map<String, String> = ServerSecrets.bundled,
+): String? = serverSecret("DREBIN451_CRON_SECRET", "CRON_SECRET", env = env, bundled = bundled)
 
 internal fun isAuthorizedCronSecret(presented: String?, configured: String?): Boolean {
     val expected = configured?.takeIf { it.isNotBlank() } ?: return false

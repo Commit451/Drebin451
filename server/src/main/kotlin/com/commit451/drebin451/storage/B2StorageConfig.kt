@@ -1,5 +1,8 @@
 package com.commit451.drebin451.storage
 
+import com.commit451.drebin451.ServerSecrets
+import com.commit451.drebin451.serverSecret
+
 /** Runtime configuration for Backblaze B2's S3-compatible API. */
 data class B2StorageConfig(
     val keyId: String,
@@ -13,12 +16,15 @@ data class B2StorageConfig(
         const val DEFAULT_ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
         const val DEFAULT_REGION = "us-east-005"
 
-        fun fromEnv(env: Map<String, String> = System.getenv()): B2StorageConfig {
-            val keyId = env["B2_KEY_ID"]?.trim().orEmpty()
-                .ifBlank { env["AWS_ACCESS_KEY_ID"]?.trim().orEmpty() }
-            val applicationKey = env["B2_APPLICATION_KEY"]?.trim().orEmpty()
-                .ifBlank { env["AWS_SECRET_ACCESS_KEY"]?.trim().orEmpty() }
-            if (keyId.isBlank() || applicationKey.isBlank()) {
+        fun fromEnv(
+            env: Map<String, String> = System.getenv(),
+            bundled: Map<String, String> = ServerSecrets.bundled,
+        ): B2StorageConfig {
+            val keyId = serverSecret("B2_KEY_ID", "AWS_ACCESS_KEY_ID", env = env, bundled = bundled)
+            val applicationKey = serverSecret(
+                "B2_APPLICATION_KEY", "AWS_SECRET_ACCESS_KEY", env = env, bundled = bundled,
+            )
+            if (keyId == null || applicationKey == null) {
                 error("Missing Backblaze B2 credentials: set B2_KEY_ID and B2_APPLICATION_KEY")
             }
 

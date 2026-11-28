@@ -129,9 +129,9 @@ internal fun managedStorageKind(path: String): String = when {
  * lookups use a collection-group query on [CollectionVersions]. App and version list endpoints are
  * ordered and cursor-paginated in Firestore by `updatedAt desc, id asc`. Patterned after askarasu's `Firebasis.kt`.
  *
- * Firebase Admin credentials are loaded from a base64 environment value in production, with raw
- * JSON or an ignored local file available as development fallbacks. They are never bundled in the
- * server jar or container image.
+ * Firebase Admin credentials are supplied by GitHub Actions and bundled in the private server
+ * jar. Explicit environment settings override the bundle, and ordinary checkouts can use an
+ * ignored local service-account file.
  */
 object Firebasis {
     private val log = LoggerFactory.getLogger(Firebasis::class.java)

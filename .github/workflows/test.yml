@@ -26,3 +26,19 @@ jobs:
         env:
           CHROME_BIN: /usr/bin/google-chrome
         run: ./gradlew test :app:shared:jsBrowserTest :app:shared:wasmJsBrowserTest
+
+  server-packaging:
+    # Exercise the production packaging path using synthetic credentials only.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Setup Java
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Check credential preparation with synthetic values
+        run: python3 scripts/test-prepare-build-secrets.py
+      - name: Verify server JAR credential packaging
+        run: scripts/check-server-secret-packaging.sh

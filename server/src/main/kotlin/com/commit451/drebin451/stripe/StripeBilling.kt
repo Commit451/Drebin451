@@ -4,6 +4,7 @@ import com.commit451.drebin451.model.BillingPrice
 import com.commit451.drebin451.model.BillingSession
 import com.commit451.drebin451.model.PlanIds
 import com.commit451.drebin451.model.User
+import com.commit451.drebin451.serverSecret
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -51,14 +52,10 @@ object StripeBilling {
     private var cachedProPrice: CachedProPrice? = null
 
     private val secretKey: String?
-        get() = System.getenv("STRIPE_SECRET_KEY")
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+        get() = serverSecret("STRIPE_SECRET_KEY")
 
     private val webhookSecret: String?
-        get() = System.getenv("STRIPE_WEBHOOK_SECRET")
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+        get() = serverSecret("STRIPE_WEBHOOK_SECRET")
 
     val proPriceId: String?
         get() = System.getenv("STRIPE_PRO_PRICE_ID")
