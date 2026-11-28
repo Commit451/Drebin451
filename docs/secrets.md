@@ -8,29 +8,46 @@ encryption—so every base64 value below remains a GitHub Actions secret.
 | Secret | Purpose | Runtime/build destination |
 | --- | --- | --- |
 | `GCP_DEPLOY_SERVICE_ACCOUNT_JSON_BASE64` | Dedicated least-privilege `github-actions-deploy@drebin451` service-account JSON | Decoded under runner temp and used only for gcloud/Firebase Hosting deployment auth |
-| `FIREBASE_ADMIN_JSON_BASE64` | Firebase Admin runtime service-account JSON encoded as one base64 line | Synced to Secret Manager and exposed to Cloud Run as `FIREBASE_SERVICE_ACCOUNT_BASE64` |
+| `FIREBASE_ADMIN_JSON_BASE64` | Firebase Admin runtime service-account JSON encoded as one base64 line | Bundled in the private server jar as `FIREBASE_SERVICE_ACCOUNT_BASE64` |
 | `FIREBASE_ANDROID_CONFIG_BASE64` | Production `google-services.json` | Decoded to the ignored Android module file before production builds |
 | `FIREBASE_WEB_CONFIG_BASE64` | Production `firebase-web-config.properties` | Decoded to the ignored shared-module file before web builds |
 | `ANDROID_KEYSTORE_BASE64` | Android release JKS/keystore | Decoded under the runner temp directory |
 | `ANDROID_KEYSTORE_ALIAS` | Android signing key alias | Gradle `keyAlias` |
 | `ANDROID_KEYSTORE_PASSWORD` | Android keystore password | Gradle `storePassword` |
 | `ANDROID_KEY_PASSWORD` | Android private-key password | Gradle `keyPassword` |
-| `B2_KEY_ID` | Backblaze B2 application key ID | Secret Manager → Cloud Run `B2_KEY_ID` |
-| `B2_APPLICATION_KEY` | Backblaze B2 application key | Secret Manager → Cloud Run `B2_APPLICATION_KEY` |
-| `STRIPE_SECRET_KEY` | Stripe server API key | Secret Manager → Cloud Run `STRIPE_SECRET_KEY` |
-| `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret | Secret Manager → Cloud Run `STRIPE_WEBHOOK_SECRET` |
+| `B2_KEY_ID` | Backblaze B2 application key ID | Bundled in the private server jar |
+| `B2_APPLICATION_KEY` | Backblaze B2 application key | Bundled in the private server jar |
+| `STRIPE_SECRET_KEY` | Stripe server API key | Bundled in the private server jar |
+| `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret | Bundled in the private server jar |
 | `STRIPE_PRO_PRICE_ID` | Production Stripe recurring price ID | Cloud Run `STRIPE_PRO_PRICE_ID` |
-| `DREBIN451_CRON_SECRET` | Trusted storage and Stripe reconciliation scheduler credential | Secret Manager → Cloud Run `DREBIN451_CRON_SECRET` and Cloud Scheduler request header |
+| `DREBIN451_CRON_SECRET` | Trusted storage and Stripe reconciliation scheduler credential | Bundled in the private server jar and set in the Cloud Scheduler request header |
 | `DREBIN451_FIREBASE_WEB_API_KEY` | Public Firebase Identity Toolkit client key used for password-reset email requests | Plain Cloud Run `DREBIN451_FIREBASE_WEB_API_KEY` environment variable |
 | `DREBIN_API_KEY` | Upload-only Drebin451 API key used to publish the Android release | `Commit451/drebin451-release` action input |
 
-The server deploy keeps six sensitive runtime values in Google Secret Manager: Firebase Admin,
-both Backblaze B2 credential fields, the Stripe API key, the Stripe webhook signing secret, and the
-storage-reconciliation scheduler credential. On each trusted `main` deploy, GitHub Actions writes
-new Secret Manager versions and binds them to Cloud Run. The Firebase Web API key is a public client
-identifier already observable in shipped Firebase clients, so it is passed to Cloud Run as a plain
-environment variable instead. Non-secret URLs, regions, buckets, price IDs, and project/service
-names also stay in plain Cloud Run environment variables.
+On each trusted `main` server deploy, `scripts/prepare-build-secrets.sh server` validates all six
+runtime credentials and writes `drebin451-runtime-secrets.json` under the runner's temporary
+directory with owner-only permissions. `SERVER_SECRETS_FILE` identifies that file for the next step:
+
+```shell
+./gradlew :server:shadowJar -PembedServerSecrets=true --no-build-cache --no-configuration-cache
+```
+
+Only this explicit production build embeds the JSON resource in the server fat jar. Ordinary
+builds, unit tests, Android APKs, and web bundles do not include it. The deploy account JSON remains
+separate and is never bundled. Cloud Run deploy clears the old Secret Manager bindings and runtime
+credential overrides so the server uses the bundled values. Deployment no longer accesses Secret
+Manager or creates secret versions.
+
+The jar and its container image contain extractable credentials: keep both private. They are pushed
+only to the private Artifact Registry repository, never GitHub release assets or Actions artifacts.
+The production build disables Gradle caches, and the workflow removes its temporary credentials and
+server build directory even if deployment fails. Rotating an Actions secret requires rebuilding and
+redeploying the server; changing the GitHub value alone does not update a running revision. For the
+cron credential, use the full server deployment so Cloud Scheduler receives the same new value.
+
+The Firebase Web API key is a public client identifier already observable in shipped Firebase
+clients, so it is passed to Cloud Run as a plain environment variable. URLs, regions, buckets,
+price IDs, and project/service names also stay in plain Cloud Run environment variables.
 
 The server deployment also upserts the `drebin451-stripe-reconciliation` Cloud Scheduler job. It
 posts to `/v1/cron/stripe/reconcile` every day at 4:00 AM in `America/Chicago`, authenticating with
@@ -39,9 +56,31 @@ from Stripe's current subscription state; users with no billing history are skip
 
 Deployment authentication and runtime Firebase access are intentionally separate. The dedicated
 `github-actions-deploy@drebin451` account can deploy Cloud Run/Hosting, push Artifact Registry
-images, update only the pre-provisioned runtime secrets, and manage the dedicated Cloud Scheduler
-job with `roles/cloudscheduler.admin`. The Firebase Admin account is not used to deploy and should
+images, and manage the dedicated Cloud Scheduler job with `roles/cloudscheduler.admin`. It no longer
+needs Secret Manager access. The Firebase Admin account is not used to deploy and should
 retain only the Firestore, Firebase Auth, FCM, and other explicitly required runtime roles.
+
+## Retiring the previous Secret Manager resources
+
+Deploy and verify the new Cloud Run revision before retiring existing secrets. Check that the
+serving revision has no secret references and that Firebase-backed requests, B2 storage, Stripe,
+and the scheduled reconciliation still work. Older revisions retain their original secret
+references; rolling back to those images will require the old secrets.
+
+Once the new deployment is verified and rollback to an old revision is no longer needed, delete
+these obsolete secrets (or destroy all their versions), then remove their unused Secret Manager
+IAM grants:
+
+- `drebin451-firebase-admin-json-base64`
+- `drebin451-b2-key-id`
+- `drebin451-b2-application-key`
+- `drebin451-stripe-secret-key`
+- `drebin451-stripe-webhook-secret`
+- `drebin451-cron-secret`
+
+This cleanup is a separate, irreversible operation, not an automatic deploy step. Both enabled
+and disabled versions count as active for [Secret Manager storage pricing](https://cloud.google.com/secret-manager/pricing).
+Removing Cloud Run bindings alone does not remove those stored versions or their storage charges.
 
 ## Local fallbacks
 
@@ -73,7 +112,12 @@ The server resolves Firebase Admin credentials in this order:
 1. `FIREBASE_SERVICE_ACCOUNT_BASE64`
 2. Raw `FIREBASE_SERVICE_ACCOUNT`
 3. `FIREBASE_SERVICE_ACCOUNT_PATH`
-4. The ignored historical local path under `server/src/main/resources`
+4. Bundled `FIREBASE_SERVICE_ACCOUNT_BASE64`, when explicitly built for production
+5. The ignored historical local path under `server/src/main/resources`
+
+B2, Stripe, and cron credentials use nonblank runtime environment values first, then the bundled
+values. Existing B2 `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` and `CRON_SECRET` aliases still work
+as local overrides. Blank environment values do not hide bundled keys.
 
 ## Pull-request security
 

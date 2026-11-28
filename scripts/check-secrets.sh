@@ -8,25 +8,17 @@ trap 'rm -rf "$work_dir"' EXIT
 scan_dir="$work_dir/tracked"
 mkdir -p "$scan_dir"
 
-# Keep the Cloud Run service within the intended Secret Manager resource budget. Also ensure every
-# secret version synced during deploy is actually bound to Cloud Run, and vice versa.
+# Production runtime keys come from the private server jar. Prevent deploy changes from
+# reintroducing Secret Manager version creation or runtime bindings.
 WORKFLOW_PATH="$repo_root/.github/workflows/deploy.yml" python3 - <<'PY'
 import os
 import re
 from pathlib import Path
 
 workflow = Path(os.environ["WORKFLOW_PATH"]).read_text()
-synced = set(re.findall(r"^\s*sync_secret\s+([a-z0-9][a-z0-9-]*)\s+\S+\s*$", workflow, re.MULTILINE))
-bound = set(re.findall(r"=([a-z0-9][a-z0-9-]*):latest", workflow))
-
-if synced != bound:
-    raise SystemExit(
-        "Secret Manager sync/binding mismatch: "
-        f"synced-only={sorted(synced - bound)}, bound-only={sorted(bound - synced)}"
-    )
-if len(bound) > 6:
-    raise SystemExit(f"Cloud Run binds {len(bound)} Secret Manager secrets; maximum is 6")
-print(f"Cloud Run Secret Manager binding count: {len(bound)}/6")
+if re.search(r"\bgcloud\s+secrets\b|--(?:update|set)-secrets\b", workflow):
+    raise SystemExit("Deploy must use bundled server keys, with no Secret Manager sync or bindings")
+print("Deploy does not create Secret Manager versions or bindings.")
 PY
 
 # Scan only files that would be committed. Ignored local credential fallbacks deliberately remain

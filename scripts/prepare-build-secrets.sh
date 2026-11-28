@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 mode="${1:-optional}"
 case "$mode" in
@@ -13,6 +14,11 @@ esac
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 runner_temp="${RUNNER_TEMP:-$repo_root/.secrets/tmp}"
 mkdir -p "$runner_temp"
+server_secrets_path="$runner_temp/drebin451-runtime-secrets.json"
+if [[ "$mode" == "server" ]]; then
+  # A failed preparation must not leave an earlier credential bundle available for packaging.
+  rm -f -- "$server_secrets_path"
+fi
 
 is_required() {
   local target="$1"
@@ -103,6 +109,43 @@ value = json.loads(Path(os.environ["ADMIN_PATH"]).read_text())
 if value.get("type") != "service_account" or value.get("project_id") != "drebin451" or not value.get("private_key"):
     raise SystemExit("Decoded Firebase Admin credentials failed structure/project validation")
 PY
+fi
+
+if [[ "$mode" == "server" ]]; then
+  SERVER_SECRETS_PATH="$server_secrets_path" python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+names = {
+    name: name
+    for name in (
+        "B2_KEY_ID",
+        "B2_APPLICATION_KEY",
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
+        "DREBIN451_CRON_SECRET",
+    )
+}
+names["FIREBASE_SERVICE_ACCOUNT_BASE64"] = "FIREBASE_ADMIN_JSON_BASE64"
+values = {}
+for destination, source in names.items():
+    value = os.environ.get(source, "")
+    if not value.strip():
+        raise SystemExit(f"Required GitHub Actions secret {source} is missing.")
+    values[destination] = value
+
+# JSON encoding preserves quotes, backslashes, newlines, and Unicode without shell interpolation.
+path = Path(os.environ["SERVER_SECRETS_PATH"])
+with path.open("x", encoding="utf-8") as output:
+    json.dump(values, output, ensure_ascii=False)
+    output.write("\n")
+path.chmod(0o600)
+PY
+  if [[ -n "${GITHUB_ENV:-}" ]]; then
+    printf 'SERVER_SECRETS_FILE=%s\n' "$server_secrets_path" >> "$GITHUB_ENV"
+  fi
+  echo "Prepared server runtime credentials for the production jar."
 fi
 
 android_path="$repo_root/app/androidApp/google-services.json"

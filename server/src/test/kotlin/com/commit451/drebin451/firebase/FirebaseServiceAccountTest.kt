@@ -17,7 +17,10 @@ class FirebaseServiceAccountTest {
             FirebaseServiceAccountPathEnv to "/wrong/path.json",
         )
 
-        val actual = firebaseServiceAccountJson(env) { error("file fallback must not be read") }
+        val actual = firebaseServiceAccountJson(
+            env,
+            bundled = mapOf(FirebaseServiceAccountBase64Env to "unused-bundled-value"),
+        ) { error("file fallback must not be read") }
 
         assertContentEquals(expected, actual)
     }
@@ -28,6 +31,7 @@ class FirebaseServiceAccountTest {
 
         val actual = firebaseServiceAccountJson(
             env = mapOf(FirebaseServiceAccountRawEnv to expected.decodeToString()),
+            bundled = mapOf(FirebaseServiceAccountBase64Env to "unused-bundled-value"),
             readFile = { error("file fallback must not be read") },
         )
 
@@ -41,6 +45,7 @@ class FirebaseServiceAccountTest {
 
         val actual = firebaseServiceAccountJson(
             env = mapOf(FirebaseServiceAccountPathEnv to "/tmp/firebase-admin.json"),
+            bundled = mapOf(FirebaseServiceAccountBase64Env to "unused-bundled-value"),
             readFile = { path ->
                 requestedPaths += path
                 expected
@@ -56,6 +61,7 @@ class FirebaseServiceAccountTest {
         val error = assertFailsWith<IllegalStateException> {
             firebaseServiceAccountJson(
                 env = mapOf(FirebaseServiceAccountBase64Env to "not-base64!"),
+                bundled = emptyMap(),
                 readFile = { error("invalid configured base64 must not fall back") },
             )
         }
@@ -66,7 +72,7 @@ class FirebaseServiceAccountTest {
     @Test
     fun `missing credentials report every supported local fallback`() {
         val error = assertFailsWith<IllegalStateException> {
-            firebaseServiceAccountJson(emptyMap()) { throw java.io.FileNotFoundException(it) }
+            firebaseServiceAccountJson(emptyMap(), bundled = emptyMap()) { throw java.io.FileNotFoundException(it) }
         }
 
         val message = error.message.orEmpty()
@@ -74,5 +80,30 @@ class FirebaseServiceAccountTest {
         assertTrue(message.contains(FirebaseServiceAccountRawEnv))
         assertTrue(message.contains(FirebaseServiceAccountPathEnv))
         assertTrue(message.contains(DefaultFirebaseServiceAccountPath))
+    }
+
+    @Test
+    fun `bundled credential works without environment or local files`() {
+        val expected = "{\"project_id\":\"test-project\"}".toByteArray()
+        val actual = firebaseServiceAccountJson(
+            env = mapOf(FirebaseServiceAccountBase64Env to "  "),
+            bundled = mapOf(FirebaseServiceAccountBase64Env to Base64.getEncoder().encodeToString(expected)),
+            readFile = { error("bundled credential must not require a file") },
+        )
+
+        assertContentEquals(expected, actual)
+    }
+
+    @Test
+    fun `invalid bundled base64 fails without consulting local files`() {
+        val error = assertFailsWith<IllegalStateException> {
+            firebaseServiceAccountJson(
+                env = emptyMap(),
+                bundled = mapOf(FirebaseServiceAccountBase64Env to "not-base64!"),
+                readFile = { error("invalid bundled credential must not fall back") },
+            )
+        }
+
+        assertTrue(error.message.orEmpty().contains(FirebaseServiceAccountBase64Env))
     }
 }
