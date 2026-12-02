@@ -23,7 +23,7 @@ jobs:
       - name: Scan tracked files for secrets
         run: scripts/check-secrets.sh
       - name: Install the stable Android compile SDK
-        run: sdkmanager 'platforms;android-37.1'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1"'
       - name: Reject new prerelease dependencies
         run: ./gradlew -I scripts/check-dependency-stability.gradle checkDependencyStability --no-configuration-cache
       - name: Run tests without production credentials
