@@ -39,10 +39,14 @@ jobs:
           java-version: '21'
       - name: Scan tracked files for secrets
         run: scripts/check-secrets.sh
+      - name: Install the stable Android compile SDK
+        run: sdkmanager 'platforms;android-37.1'
+      - name: Reject new prerelease dependencies
+        run: ./gradlew -I scripts/check-dependency-stability.gradle checkDependencyStability --no-configuration-cache
       - name: Run tests without production credentials
         env:
           CHROME_BIN: /usr/bin/google-chrome
-        run: ./gradlew test :app:shared:jsBrowserTest :app:shared:wasmJsBrowserTest
+        run: ./gradlew test :core:allTests :app:shared:allTests --warning-mode all
 
   changes:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -275,12 +279,12 @@ jobs:
         run: ./gradlew :app:webApp:composeCompatibilityBrowserDistribution
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: '26.14.0'
 
       - name: Install Firebase CLI
-        run: npm install -g firebase-tools
+        run: npm install -g firebase-tools@15.37.0
 
       - name: Deploy to Firebase Hosting
         run: firebase deploy --only hosting --project "${{ env.PROJECT_ID }}" --non-interactive
@@ -316,7 +320,7 @@ jobs:
       - name: Prepare GitHub release asset
         run: cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Drebin451.apk
       - name: Create GitHub release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: Drebin451.apk
           fail_on_unmatched_files: true

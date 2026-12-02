@@ -147,14 +147,14 @@ val selectedFirebaseWebConfig = if (localFirebaseWebConfig.asFile.isFile) {
     exampleFirebaseWebConfig
 }
 
-val generateAppBuildInfo by tasks.registering(GenerateAppBuildInfoTask::class) {
+val generateAppBuildInfo = tasks.register<GenerateAppBuildInfoTask>("generateAppBuildInfo") {
     versionName.set(drebinVersionName)
     versionCode.set(drebinVersionCode)
     repositoryDir.set(rootProject.layout.projectDirectory)
     outputDir.set(generatedAppBuildInfoDir)
 }
 
-val generateFirebaseWebConfig by tasks.registering(GenerateFirebaseWebConfigTask::class) {
+val generateFirebaseWebConfig = tasks.register<GenerateFirebaseWebConfigTask>("generateFirebaseWebConfig") {
     configFile.set(selectedFirebaseWebConfig)
     outputDir.set(generatedFirebaseWebConfigDir)
 }
@@ -169,9 +169,13 @@ kotlin {
         browser()
     }
 
-    androidLibrary {
+    android {
         namespace = "com.commit451.drebin451.app.shared"
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.android.compileSdk.get().toInt()) {
+                minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+            }
+        }
         minSdk = libs.versions.android.minSdk.get().toInt()
 
         compilerOptions {
@@ -211,7 +215,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(compose.materialIconsExtended)
+            implementation(libs.compose.materialIconsExtended)
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.kmpauth.uihelper)
@@ -251,6 +255,19 @@ kotlin {
         }
         wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)
+        }
+    }
+}
+
+dependencies {
+    constraints {
+        listOf("androidMainImplementation", "androidHostTestImplementation").forEach { configuration ->
+            add(configuration, libs.androidx.credentials.core.get()) {
+                because("Use the stable Credential Manager release for compilation as well as runtime")
+            }
+            add(configuration, libs.androidx.credentials.playServicesAuth.get()) {
+                because("Keep the Credential Manager implementation aligned with its stable API")
+            }
         }
     }
 }
