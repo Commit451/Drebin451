@@ -99,7 +99,11 @@ and permits only those exact six inherited coordinates; a newer alpha, beta, or 
   **v3.0.1**, and drebin451-release **v1.0.2** already use the latest stable release commits.
 
 CI explicitly runs the shared/core target test suites and additionally builds the production
-JS/Wasm compatibility distribution without production credentials. Server credential-packaging
-checks continue to use synthetic test values. Local compilation/testing remains Android-only,
+JS/Wasm compatibility distribution without production credentials. The shared web targets
+declare `binaries.executable()` so Compose 1.13's browser-test configuration check can bundle
+Skiko through webpack ([upstream issue](https://youtrack.jetbrains.com/issue/CMP-4906)).
+CI invokes `sdkmanager` via its installed Android SDK path rather than assuming it is on PATH,
+and prints executed JUnit test totals by target. Server credential-packaging checks continue
+to use synthetic test values. Local compilation/testing remains Android-only,
 as required by `AGENTS.md`; refreshing npm lockfiles is dependency resolution only, not a
 local web compilation or browser run.

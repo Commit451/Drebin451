@@ -160,13 +160,16 @@ val generateFirebaseWebConfig = tasks.register<GenerateFirebaseWebConfigTask>("g
 }
 
 kotlin {
+    // Compose 1.13 requires executable web targets so browser tests bundle Skiko with webpack.
     js {
         browser()
+        binaries.executable()
     }
 
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
         browser()
+        binaries.executable()
     }
 
     android {

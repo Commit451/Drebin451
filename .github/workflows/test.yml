@@ -30,6 +30,28 @@ jobs:
         env:
           CHROME_BIN: /usr/bin/google-chrome
         run: ./gradlew test :core:allTests :app:shared:allTests --warning-mode all
+      - name: Summarize executed test reports
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from collections import Counter, defaultdict
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(Path('.').glob('**/build/test-results/**/TEST-*.xml'))
+          if not reports:
+              raise SystemExit('No JUnit test reports were produced')
+          totals = defaultdict(Counter)
+          for report in reports:
+              suite = ET.parse(report).getroot()
+              totals[str(report.parent)].update({
+                  key: int(suite.get(key, 0))
+                  for key in ('tests', 'failures', 'errors', 'skipped')
+              })
+          for target, counts in sorted(totals.items()):
+              print(f'{target}: {dict(counts)}')
+          print(f'TOTAL: {dict(sum(totals.values(), Counter()))}')
+          PY
 
   web-production:
     # Production webpack/linking has a different graph from browser tests. Keep it in CI,
