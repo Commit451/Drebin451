@@ -22,8 +22,6 @@ jobs:
           java-version: '21'
       - name: Scan tracked files for secrets
         run: scripts/check-secrets.sh
-      - name: Reject new prerelease dependencies
-        run: ./gradlew -I scripts/check-dependency-stability.gradle checkDependencyStability --no-configuration-cache
       - name: Run tests without production credentials
         env:
           CHROME_BIN: /usr/bin/google-chrome

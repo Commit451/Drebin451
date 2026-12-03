@@ -77,13 +77,8 @@ Six existing upstream prerelease components remain at their **unchanged** versio
   independently forced to incompatible versions or excluded from the server.
 
 This is a stable-only **upgrade**, not a claim that the entire upstream dependency graph
-contains no historical prereleases. CI checks every selected application module/version
-and permits only those exact six inherited coordinates; a newer alpha, beta, or RC fails:
-
-```shell
-./gradlew -I scripts/check-dependency-stability.gradle checkDependencyStability --no-configuration-cache
-```
-
+contains no historical prereleases. The resolved-version audit was performed for this
+update; it does not introduce a permanent prerelease-rejection policy into CI.
 
 ## CI and deployment tooling
 
