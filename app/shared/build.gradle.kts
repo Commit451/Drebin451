@@ -147,20 +147,19 @@ val selectedFirebaseWebConfig = if (localFirebaseWebConfig.asFile.isFile) {
     exampleFirebaseWebConfig
 }
 
-val generateAppBuildInfo = tasks.register<GenerateAppBuildInfoTask>("generateAppBuildInfo") {
+val generateAppBuildInfo by tasks.registering(GenerateAppBuildInfoTask::class) {
     versionName.set(drebinVersionName)
     versionCode.set(drebinVersionCode)
     repositoryDir.set(rootProject.layout.projectDirectory)
     outputDir.set(generatedAppBuildInfoDir)
 }
 
-val generateFirebaseWebConfig = tasks.register<GenerateFirebaseWebConfigTask>("generateFirebaseWebConfig") {
+val generateFirebaseWebConfig by tasks.registering(GenerateFirebaseWebConfigTask::class) {
     configFile.set(selectedFirebaseWebConfig)
     outputDir.set(generatedFirebaseWebConfigDir)
 }
 
 kotlin {
-    // Compose 1.13 requires executable web targets so browser tests bundle Skiko with webpack.
     js {
         browser()
         binaries.executable()
@@ -172,7 +171,7 @@ kotlin {
         binaries.executable()
     }
 
-    android {
+    androidLibrary {
         namespace = "com.commit451.drebin451.app.shared"
         compileSdk {
             version = release(libs.versions.android.compileSdk.get().toInt()) {
@@ -218,7 +217,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.materialIconsExtended)
+            implementation(compose.materialIconsExtended)
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.kmpauth.uihelper)
@@ -258,19 +257,6 @@ kotlin {
         }
         wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)
-        }
-    }
-}
-
-dependencies {
-    constraints {
-        listOf("androidMainImplementation", "androidHostTestImplementation").forEach { configuration ->
-            add(configuration, libs.androidx.credentials.core.get()) {
-                because("Use the stable Credential Manager release for compilation as well as runtime")
-            }
-            add(configuration, libs.androidx.credentials.playServicesAuth.get()) {
-                because("Keep the Credential Manager implementation aligned with its stable API")
-            }
         }
     }
 }
