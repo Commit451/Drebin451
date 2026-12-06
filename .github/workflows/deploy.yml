@@ -32,17 +32,30 @@ jobs:
     steps:
       - name: Checkout the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Setup Java
+        with:
+          persist-credentials: false
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Setup compiler JDK 21 and Gradle JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'zulu'
-          java-version: '21'
+          java-version: |
+            21
+            25
       - name: Scan tracked files for secrets
         run: scripts/check-secrets.sh
-      - name: Run tests without production credentials
+      - name: Build, test, lint and package without production credentials
         env:
           CHROME_BIN: /usr/bin/google-chrome
-        run: ./gradlew test :app:shared:jsBrowserTest :app:shared:wasmJsBrowserTest
+        run: >-
+          ./gradlew clean build
+          :app:androidApp:bundleRelease :app:androidApp:lintRelease
+          :app:shared:testAndroidHostTest :core:testAndroidHostTest
+          :app:shared:jsBrowserTest :app:shared:wasmJsBrowserTest
+          :app:webApp:composeCompatibilityBrowserDistribution
+          --warning-mode all
+          -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
 
   changes:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -54,6 +67,8 @@ jobs:
     steps:
       - name: Checkout the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Detect changed paths
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
@@ -94,12 +109,16 @@ jobs:
     steps:
       - name: Checkout the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - name: Setup Java
+      - name: Setup compiler JDK 21 and Gradle JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: |
+            21
+            25
 
       - name: Prepare deploy credentials and bundled server keys
         env:
@@ -114,7 +133,10 @@ jobs:
 
       # This jar contains production credentials. Keep it out of shared caches and public artifacts.
       - name: Build private server jar with bundled keys
-        run: ./gradlew :server:shadowJar -PembedServerSecrets=true --no-build-cache --no-configuration-cache
+        run: >-
+          ./gradlew :server:shadowJar -PembedServerSecrets=true --no-build-cache --no-configuration-cache
+          --warning-mode all
+          -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
 
       - name: Setup gcloud CLI
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
@@ -224,11 +246,15 @@ jobs:
     steps:
       - name: Checkout the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Setup Java
+        with:
+          persist-credentials: false
+      - name: Setup compiler JDK 21 and Gradle JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'zulu'
-          java-version: '21'
+          java-version: |
+            21
+            25
       - name: Prepare Android release credentials
         env:
           FIREBASE_ANDROID_CONFIG_BASE64: ${{ secrets.FIREBASE_ANDROID_CONFIG_BASE64 }}
@@ -242,7 +268,9 @@ jobs:
           ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew :app:androidApp:assembleRelease
+        run: >-
+          ./gradlew :app:androidApp:assembleRelease --warning-mode all
+          -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
 
       - name: Publish APK to Drebin451
         uses: Commit451/drebin451-release@6bd9c5cc88b9f2b00d9bd6e63131fbc75ce5a18f # v1.0.2
@@ -258,12 +286,16 @@ jobs:
     steps:
       - name: Checkout the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - name: Setup Java
+      - name: Setup compiler JDK 21 and Gradle JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: |
+            21
+            25
 
       - name: Prepare GCP deploy and web Firebase configuration
         env:
@@ -272,7 +304,9 @@ jobs:
         run: scripts/prepare-build-secrets.sh web
 
       - name: Build the web app (wasm + js fallback)
-        run: ./gradlew :app:webApp:composeCompatibilityBrowserDistribution
+        run: >-
+          ./gradlew :app:webApp:composeCompatibilityBrowserDistribution --warning-mode all
+          -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
 
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
@@ -294,11 +328,15 @@ jobs:
     steps:
       - name: Checkout the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Setup Java
+        with:
+          persist-credentials: false
+      - name: Setup compiler JDK 21 and Gradle JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'zulu'
-          java-version: '21'
+          java-version: |
+            21
+            25
       - name: Prepare Android release credentials
         env:
           FIREBASE_ANDROID_CONFIG_BASE64: ${{ secrets.FIREBASE_ANDROID_CONFIG_BASE64 }}
@@ -312,7 +350,9 @@ jobs:
           ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew :app:androidApp:assembleRelease
+        run: >-
+          ./gradlew :app:androidApp:assembleRelease --warning-mode all
+          -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
       - name: Prepare GitHub release asset
         run: cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Drebin451.apk
       - name: Create GitHub release

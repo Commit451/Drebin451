@@ -147,19 +147,21 @@ val selectedFirebaseWebConfig = if (localFirebaseWebConfig.asFile.isFile) {
     exampleFirebaseWebConfig
 }
 
-val generateAppBuildInfo by tasks.registering(GenerateAppBuildInfoTask::class) {
+val generateAppBuildInfo = tasks.register<GenerateAppBuildInfoTask>("generateAppBuildInfo") {
     versionName.set(drebinVersionName)
     versionCode.set(drebinVersionCode)
     repositoryDir.set(rootProject.layout.projectDirectory)
     outputDir.set(generatedAppBuildInfoDir)
 }
 
-val generateFirebaseWebConfig by tasks.registering(GenerateFirebaseWebConfigTask::class) {
+val generateFirebaseWebConfig = tasks.register<GenerateFirebaseWebConfigTask>("generateFirebaseWebConfig") {
     configFile.set(selectedFirebaseWebConfig)
     outputDir.set(generatedFirebaseWebConfigDir)
 }
 
 kotlin {
+    jvmToolchain(libs.versions.javaToolchain.get().toInt())
+
     js {
         browser()
         binaries.executable()
@@ -171,7 +173,7 @@ kotlin {
         binaries.executable()
     }
 
-    androidLibrary {
+    android {
         namespace = "com.commit451.drebin451.app.shared"
         compileSdk {
             version = release(libs.versions.android.compileSdk.get().toInt()) {
@@ -217,7 +219,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(compose.materialIconsExtended)
+            implementation(libs.compose.materialIconsExtended)
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.kmpauth.uihelper)

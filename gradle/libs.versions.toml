@@ -1,7 +1,7 @@
 [versions]
 agp = "9.5.3"
 android-compileSdk = "37"
-android-compileSdkMinor = "1"
+android-compileSdkMinor = "2"
 android-minSdk = "24"
 android-targetSdk = "37"
 androidx-activity = "1.13.0"
@@ -10,11 +10,14 @@ androidx-navigation3 = "1.2.0"
 androidx-datastore = "1.3.0"
 composeMultiplatform = "1.13.0"
 kotlin = "2.5.0"
+javaToolchain = "21"
 coroutines = "1.11.0"
 ktor = "3.6.2"
 logback = "1.6.8"
 material3 = "1.13.0"
+materialIcons = "1.7.3"
 kmpalette = "4.0.0"
+shadow = "9.6.1"
 
 firebaseAdmin = "9.12.0"
 firebaseBom = "35.2.0"
@@ -22,7 +25,7 @@ gitliveFirebase = "2.4.0-wasm"
 kmpauth = "3.0.6"
 googleServices = "4.6.0"
 apkParser = "2.6.10"
-awsSdkKotlin = "1.9.51"
+awsSdkKotlin = "1.9.53"
 coil = "3.6.3"
 
 [libraries]
@@ -39,6 +42,7 @@ androidx-datastore-preferences = { module = "androidx.datastore:datastore-prefer
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
 compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "material3" }
+compose-materialIconsExtended = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "materialIcons" }
 compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeMultiplatform" }
 compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
@@ -95,6 +99,5 @@ kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref =
 kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ktor = { id = "io.ktor.plugin", version.ref = "ktor" }
 googleServices = { id = "com.google.gms.google-services", version.ref = "googleServices" }
-# Shadow is already on the build classpath via the Ktor plugin; applying it with an
-# explicit version conflicts, so we apply it version-less to reuse the bundled one.
-shadow = { id = "com.gradleup.shadow" }
+# Resolve Shadow alongside Ktor in the root plugin block to share one classpath.
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
