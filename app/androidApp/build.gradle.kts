@@ -47,6 +47,8 @@ if (googleServicesConfigured) {
 }
 
 kotlin {
+    jvmToolchain(libs.versions.javaToolchain.get().toInt())
+
     compilerOptions {
         jvmTarget = JvmTarget.JVM_21
     }
