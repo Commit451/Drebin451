@@ -21,6 +21,8 @@ import com.commit451.drebin451.model.StorageStatus
 import com.commit451.drebin451.model.User
 import com.commit451.drebin451.model.VersionNote
 import io.ktor.client.call.body
+import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
@@ -59,6 +61,12 @@ internal fun appVersionFromUploadResponse(response: PlatformUploadResponse): App
  */
 object Api {
     const val PAGE_SIZE = 10
+
+    /**
+     * APK downloads can legitimately run for far longer than API calls on slow links, so they fail
+     * only after this much connection silence instead of the global request deadline.
+     */
+    private const val APK_DOWNLOAD_SOCKET_TIMEOUT_MILLIS = 5L * 60L * 1000L
 
     /**
      * Backend base URL. Defaults to the Android-emulator host loopback; point this at a
@@ -218,9 +226,19 @@ object Api {
         client.delete("$baseUrl/apps/$appId/versions/$versionId/note").throwIfError()
     }
 
-    /** Downloads APK bytes through the authenticated API; this URL is not exposed as a share link. */
+    /**
+     * Downloads APK bytes through the authenticated API; this URL is not exposed as a share link.
+     * APK transfers outlive the global 120s request deadline on slow connections (and the server
+     * has to pull the whole blob from B2 before it starts responding), so this call opts out of
+     * the request timeout and only fails after [APK_DOWNLOAD_SOCKET_TIMEOUT_MILLIS] of silence.
+     */
     suspend fun downloadVersion(appId: String, versionId: String): ByteArray =
-        client.get("$baseUrl/apps/$appId/versions/$versionId/download").bodyOrThrow()
+        client.get("$baseUrl/apps/$appId/versions/$versionId/download") {
+            timeout {
+                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                socketTimeoutMillis = APK_DOWNLOAD_SOCKET_TIMEOUT_MILLIS
+            }
+        }.bodyOrThrow()
 
     /**
      * Opens a public app share URL: adds the app to the caller's Shared collection (unless the
