@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -158,7 +157,7 @@ internal fun ApiKeysScreen() {
 
     keyPendingDelete?.let { key ->
         val name = key.label.ifBlank { "this API key" }
-        AlertDialog(
+        DrebinAlertDialog(
             onDismissRequest = { keyPendingDelete = null },
             title = { Text("Revoke API key?") },
             text = {
@@ -235,7 +234,7 @@ private fun ApiKeyCard(key: ApiKey, onRevoke: () -> Unit) {
 @Composable
 private fun CreateKeyDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
     var label by remember { mutableStateOf("") }
-    AlertDialog(
+    DrebinAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Create API key") },
         text = {
@@ -265,7 +264,7 @@ private fun CreatedTokenDialog(
     onCopy: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    DrebinAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("API key created") },
         text = {

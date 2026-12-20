@@ -274,17 +274,14 @@ private fun Color.coerceLuminance(min: Float, max: Float): Color {
     return color
 }
 
-private fun Color.ensureContrast(background: Color, minRatio: Float): Color {
+internal fun Color.ensureContrast(background: Color, minRatio: Float): Color {
+    val target = background.contentColor()
     var color = this
     repeat(8) {
         if (color.contrastAgainst(background) >= minRatio) return color
-        color = if (background.luminance() < 0.5f) {
-            lerp(color, Color.White, 0.14f)
-        } else {
-            lerp(color, Color.Black, 0.14f)
-        }
+        color = lerp(color, target, 0.14f)
     }
-    return color
+    return if (color.contrastAgainst(background) >= minRatio) color else target
 }
 
 private fun Color.contentColor(): Color {

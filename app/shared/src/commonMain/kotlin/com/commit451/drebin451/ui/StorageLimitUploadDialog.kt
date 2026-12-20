@@ -1,6 +1,5 @@
 package com.commit451.drebin451.ui
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,7 +30,7 @@ internal fun StorageLimitUploadDialog(
     onUpgrade: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    DrebinAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Storage limit reached") },
         text = { Text(message) },

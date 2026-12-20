@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -221,7 +220,7 @@ internal fun AppShareScreen(route: AppShareRoute) {
     }
 
     if (confirmRefresh) {
-        AlertDialog(
+        DrebinAlertDialog(
             onDismissRequest = { confirmRefresh = false },
             title = { Text("Refresh share link?") },
             text = {

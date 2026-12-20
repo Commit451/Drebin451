@@ -16,7 +16,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -193,7 +192,7 @@ internal fun SettingsScreen() {
     }
 
     if (confirmSignOut) {
-        AlertDialog(
+        DrebinAlertDialog(
             onDismissRequest = { confirmSignOut = false },
             title = { Text("Sign out?") },
             text = { Text("You'll need to sign in again to manage your apps and API keys.") },
@@ -215,7 +214,7 @@ internal fun SettingsScreen() {
     }
 
     if (confirmDeleteAccount) {
-        AlertDialog(
+        DrebinAlertDialog(
             onDismissRequest = {
                 if (!deletingAccount) {
                     confirmDeleteAccount = false

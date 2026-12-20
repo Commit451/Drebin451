@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -421,7 +420,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
         val name = app.label.ifBlank { app.applicationId }
         val count = app.versionCount
         val versionsLabel = if (count == 1) "1 version" else "$count versions"
-        AlertDialog(
+        DrebinAlertDialog(
             onDismissRequest = { confirmDeleteApp = false },
             title = { Text("Delete app?") },
             text = {
@@ -441,7 +440,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
 
     if (confirmDeleteShared) {
         val name = app.label.ifBlank { app.applicationId }
-        AlertDialog(
+        DrebinAlertDialog(
             onDismissRequest = { confirmDeleteShared = false },
             title = { Text("Delete shared app?") },
             text = {
@@ -462,7 +461,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     if (versionsPendingDelete.isNotEmpty()) {
         val count = versionsPendingDelete.size
         val buildsLabel = if (count == 1) "this build" else "these $count builds"
-        AlertDialog(
+        DrebinAlertDialog(
             onDismissRequest = { versionsPendingDelete = emptyList() },
             title = { Text(if (count == 1) "Delete build?" else "Delete builds?") },
             text = { Text("This permanently deletes $buildsLabel. This can't be undone.") },
@@ -481,7 +480,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
 
     versionPendingDelete?.let { version ->
         val name = version.versionName.ifBlank { version.fileName }
-        AlertDialog(
+        DrebinAlertDialog(
             onDismissRequest = { versionPendingDelete = null },
             title = { Text("Delete version?") },
             text = { Text("This permanently deletes \"$name\". This can't be undone.") },
@@ -510,7 +509,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
 
     versionPendingNoteDelete?.let { version ->
         val name = version.versionName.ifBlank { version.fileName }
-        AlertDialog(
+        DrebinAlertDialog(
             onDismissRequest = { versionPendingNoteDelete = null },
             title = { Text("Delete note?") },
             text = { Text("This clears the note for \"$name\". The APK version will stay available.") },
@@ -535,7 +534,7 @@ private fun EditVersionNoteDialog(
     onDismiss: () -> Unit,
 ) {
     var note by remember(version.id, version.note) { mutableStateOf(version.note) }
-    AlertDialog(
+    DrebinAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (version.note.isBlank()) "Add note" else "Edit note") },
         text = {

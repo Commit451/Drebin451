@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -269,7 +268,7 @@ fun HomeScreen() {
 
     sharedAppPendingDelete?.let { app ->
         val name = app.label.ifBlank { app.applicationId }
-        AlertDialog(
+        DrebinAlertDialog(
             onDismissRequest = { sharedAppPendingDelete = null },
             title = { Text("Delete shared app?") },
             text = { Text("\"$name\" will be removed from your Shared tab. The owner's app is untouched.") },
@@ -298,7 +297,7 @@ fun HomeScreen() {
 
     state.notificationPromptApp?.let { app ->
         val name = app.label.ifBlank { app.applicationId }
-        AlertDialog(
+        DrebinAlertDialog(
             onDismissRequest = { vm.notificationPromptHandled() },
             title = { Text("Enable notifications?") },
             text = {
