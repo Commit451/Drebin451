@@ -35,7 +35,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,7 +105,7 @@ internal fun ApiKeysScreen() {
             if (state.loading) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             } else {
-                PullToRefreshBox(
+                AppPullToRefreshBox(
                     isRefreshing = state.refreshing,
                     onRefresh = { vm.refresh() },
                     modifier = Modifier.fillMaxSize(),
