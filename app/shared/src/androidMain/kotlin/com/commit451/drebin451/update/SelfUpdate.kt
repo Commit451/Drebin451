@@ -1,6 +1,5 @@
 package com.commit451.drebin451.update
 
-import com.commit451.drebin451.appinfo.currentAppBuildInfo
 import com.commit451.drebin451.download.DREBIN451_APK_RELEASE_ASSET_NAME
 import com.commit451.drebin451.share.SelfUpdate
 import kotlinx.coroutines.CancellationException
@@ -40,8 +39,8 @@ private fun SelfUpdate.compareToInstalled(installed: String): Int? {
 fun SelfUpdate.isNewerThan(installed: String): Boolean = (compareToInstalled(installed) ?: 0) > 0
 
 /** Never use Api's client here: it proactively attaches the user's Firebase bearer token. */
-suspend fun checkForSelfUpdate(): UpdateCheckResult = withContext(Dispatchers.IO) {
-    checkForSelfUpdate(currentAppBuildInfo().versionName) {
+suspend fun checkForSelfUpdate(installed: String): UpdateCheckResult = withContext(Dispatchers.IO) {
+    checkForSelfUpdate(installed) {
         val url = URL("https://api.github.com/repos/Commit451/Drebin451/releases/latest")
         val connection = url.openConnection() as HttpURLConnection
         try {

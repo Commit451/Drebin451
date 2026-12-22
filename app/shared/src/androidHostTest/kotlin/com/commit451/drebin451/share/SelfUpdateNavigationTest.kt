@@ -35,10 +35,11 @@ class SelfUpdateNavigationTest {
         applicationId = "com.commit451.drebin451",
         shareId = "37D7ClYh4H7HXgyN70bedpdB",
     )
+    private val installedCode = 42
     private val update = SelfUpdate("2.0.0", "a".repeat(64))
     private val release = AppVersion(
         id = "release", appId = app.id, applicationId = app.applicationId,
-        versionName = update.version, versionCode = Int.MAX_VALUE.toLong(),
+        versionName = update.version, versionCode = 43,
     )
 
     @AfterTest
@@ -92,13 +93,22 @@ class SelfUpdateNavigationTest {
             app = app, loading = false, nextPageToken = "next",
             versions = listOf(release.copy(id = "dev", versionName = "2.0.0-dev")),
         )
-        val found = update.findBuild(firstPage) { token ->
+        val found = update.findBuild(firstPage, installedCode) { token ->
             assertEquals("next", token)
             PaginatedResponse(listOf(release))
         }
         assertEquals(release, found)
-        assertNull(update.findBuild(firstPage) { PaginatedResponse(nextPageToken = "next") })
-        assertNull(update.findBuild(firstPage.copy(nextPageToken = null)) { error("no more pages") })
+        assertNull(update.findBuild(firstPage, installedCode) { PaginatedResponse(nextPageToken = "next") })
+        assertNull(update.findBuild(firstPage.copy(nextPageToken = null), installedCode) { error("no more pages") })
+    }
+
+    @Test
+    fun the_installed_variant_code_applies_to_every_page() = withListing {
+        val same = release.copy(id = "same", versionCode = installedCode.toLong())
+        show(loaded.copy(versions = listOf(same), nextPageToken = "next")) {
+            PaginatedResponse(listOf(same, release))
+        }
+        assertEquals(listOf(release to update.sha256), installs)
     }
 
     @Test
@@ -168,14 +178,14 @@ class SelfUpdateNavigationTest {
 
     private inner class Listing : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
-        private var attempt = SelfUpdateAttempt(update)
+        private var attempt = SelfUpdateAttempt(update, installedCode)
         val empty = AppDetailState(app, loading = false)
         val loaded = empty.copy(versions = listOf(release))
         val installs = mutableListOf<Pair<AppVersion, String>>()
         val notifications = mutableListOf<String>()
 
         fun recreate(install: InstallState) {
-            attempt = SelfUpdateAttempt(update, attempt.save(install))
+            attempt = SelfUpdateAttempt(update, installedCode, attempt.save(install))
         }
 
         suspend fun show(

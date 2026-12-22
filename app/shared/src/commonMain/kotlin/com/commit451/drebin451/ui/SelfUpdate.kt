@@ -8,6 +8,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.commit451.drebin451.api.Api
+import com.commit451.drebin451.appinfo.LocalAppBuildInfo
 import com.commit451.drebin451.file.ApkInstaller
 import com.commit451.drebin451.file.InstallPhase
 import com.commit451.drebin451.file.InstallState
@@ -19,14 +20,15 @@ import kotlin.coroutines.cancellation.CancellationException
 /** Reuse the detail screen's first page. Newer main builds may have pushed the tag off it. */
 internal suspend fun SelfUpdate.findBuild(
     state: AppDetailState,
+    installedCode: Int,
     nextPage: suspend (String) -> PaginatedResponse<AppVersion>,
 ): AppVersion? {
-    selectBuild(state.app, state.versions)?.let { return it }
+    selectBuild(state.app, state.versions, installedCode)?.let { return it }
     val visited = mutableSetOf<String>()
     var token = state.nextPageToken
     while (token != null && visited.add(token)) {
         val page = nextPage(token)
-        selectBuild(state.app, page.items)?.let { return it }
+        selectBuild(state.app, page.items, installedCode)?.let { return it }
         token = page.nextPageToken
     }
     return null
@@ -40,19 +42,26 @@ internal fun SelfUpdateEffect(
     notify: (String) -> Unit,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val installedCode = LocalAppBuildInfo.current.versionCode
     val saver = Saver<SelfUpdateAttempt, String>(
         save = { it.save(installer.state) },
-        restore = { SelfUpdateAttempt(update, it) },
+        restore = { SelfUpdateAttempt(update, installedCode, it) },
     )
-    val attempt = rememberSaveable(update, saver = saver) { SelfUpdateAttempt(update) }
-    LaunchedEffect(update, state.loading, state.refreshing, state.successfulRefreshes) {
+    val attempt = rememberSaveable(update, installedCode, saver = saver) {
+        SelfUpdateAttempt(update, installedCode)
+    }
+    LaunchedEffect(attempt, state.loading, state.refreshing, state.successfulRefreshes) {
         attempt.onListing(state, lifecycle, installer::install, notify) {
             Api.appVersions(state.app.id, pageToken = it)
         }
     }
 }
 
-internal class SelfUpdateAttempt(private val update: SelfUpdate, saved: String? = null) {
+internal class SelfUpdateAttempt(
+    private val update: SelfUpdate,
+    private val installedCode: Int,
+    saved: String? = null,
+) {
     private enum class Step { Pending, AwaitRefresh, Interrupted, Consumed }
     private var step = saved?.let(Step::valueOf) ?: Step.Pending
     private var lastRefresh: Int? = null
@@ -81,7 +90,7 @@ internal class SelfUpdateAttempt(private val update: SelfUpdate, saved: String? 
         lastRefresh = state.successfulRefreshes
         if (state.loading || state.refreshing || step != Step.Pending) return
         val build = try {
-            update.findBuild(state, nextPage)
+            update.findBuild(state, installedCode, nextPage)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

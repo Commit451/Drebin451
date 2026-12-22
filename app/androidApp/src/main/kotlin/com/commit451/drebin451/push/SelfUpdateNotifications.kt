@@ -43,7 +43,7 @@ internal class SelfUpdateViewModel(application: Application) : AndroidViewModel(
         readEnabled = prefs::automatic,
         saveEnabled = prefs::setAutomatic,
         lastNotified = prefs::lastNotified,
-        lookup = ::checkForSelfUpdate,
+        lookup = { checkForSelfUpdate(BuildConfig.VERSION_NAME) },
     )
     var requestingPermission = false
 

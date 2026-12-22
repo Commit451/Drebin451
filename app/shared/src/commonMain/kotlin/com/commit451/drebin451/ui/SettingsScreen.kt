@@ -50,7 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.commit451.drebin451.api.Api
-import com.commit451.drebin451.appinfo.currentAppBuildInfo
+import com.commit451.drebin451.appinfo.LocalAppBuildInfo
 import com.commit451.drebin451.auth.UserManager
 import com.commit451.drebin451.auth.shouldShowLoggedOutAboutPage
 import com.commit451.drebin451.auth.signOut
@@ -73,7 +73,7 @@ internal fun SettingsScreen() {
     val navigator = LocalAppNavigator.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val buildInfo = remember { currentAppBuildInfo() }
+    val buildInfo = LocalAppBuildInfo.current
     val updates = LocalSelfUpdateSettings.current
     val snackbar = remember { SnackbarHostState() }
     val user by UserManager.user.collectAsStateWithLifecycle()

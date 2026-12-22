@@ -1,6 +1,5 @@
 package com.commit451.drebin451.share
 
-import com.commit451.drebin451.appinfo.currentAppBuildInfo
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
 import kotlinx.serialization.Serializable
@@ -11,7 +10,7 @@ data class SelfUpdate(val version: String, val sha256: String) : DeepLinkTarget 
     internal fun selectBuild(
         app: App,
         versions: List<AppVersion>,
-        installedCode: Int = currentAppBuildInfo().versionCode,
+        installedCode: Int,
     ): AppVersion? {
         if (app.shareId != SHARE_ID || app.applicationId != PACKAGE_NAME) return null
         return versions.firstOrNull {

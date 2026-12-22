@@ -6,11 +6,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
+import com.commit451.drebin451.appinfo.AppBuildInfo
+import com.commit451.drebin451.appinfo.LocalAppBuildInfo
 import com.commit451.drebin451.navigation.AppNavHost
 import com.commit451.drebin451.navigation.rememberAppBackStack
 import com.commit451.drebin451.navigation.rememberAppNavigator
@@ -20,7 +23,7 @@ import drebin451.app.shared.generated.resources.asimovian_regular
 import org.jetbrains.compose.resources.Font
 
 @Composable
-fun App() {
+fun App(buildInfo: AppBuildInfo) {
     // App icons are loaded over the network (App.imageUrl), so the singleton ImageLoader needs a
     // network fetcher. The Ktor one works on every target and reuses each platform's Ktor engine.
     setSingletonImageLoaderFactory { context ->
@@ -41,7 +44,9 @@ fun App() {
             // then replaces itself with either the login or home route.
             val backStack = rememberAppBackStack()
             val navigator = rememberAppNavigator(backStack)
-            AppNavHost(backStack = backStack, navigator = navigator)
+            CompositionLocalProvider(LocalAppBuildInfo provides buildInfo) {
+                AppNavHost(backStack = backStack, navigator = navigator)
+            }
         }
     }
 }

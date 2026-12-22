@@ -37,9 +37,12 @@ production-signed.
 
 ### Android self-updates
 
-Use stable tags such as `1.2.3` or `v1.2.3`. `scripts/android-version.sh` stamps both APKs
-with the tag (without `v`) and a version code of `major * 1000000 + minor * 1000 + patch`
-(each part is 0–999). Main builds use the highest reachable release tag with a `-dev` suffix.
+Push a stable tag such as `1.2.3` or `v1.2.3`; no version files need editing. Gradle reads
+the release ref for both APKs, drops the optional `v`, and encodes the version as
+`major * 1000000 + minor * 1000 + patch` (each part is 0–999, code must be positive).
+Local and main builds use the highest reachable stable tag with a `-dev` suffix. Android
+reads the resulting `BuildConfig.VERSION_NAME` and `VERSION_CODE` for Settings and updates.
+
 The tag job uploads the same signed `Drebin451.apk` to Drebin451 **before** publishing it on
 GitHub. Keep `DREBIN_API_KEY` pointed at the owner of the official share, and don't rotate
 that share ID without updating `SelfUpdate.SHARE_ID`.

@@ -13,6 +13,7 @@ import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import com.commit451.drebin451.appinfo.AppBuildInfo
 import com.commit451.drebin451.auth.initializeAuth
 import com.commit451.drebin451.push.PushData
 import com.commit451.drebin451.push.SelfUpdateNotifications
@@ -21,6 +22,12 @@ import com.commit451.drebin451.share.InstallHandoff
 import com.commit451.drebin451.share.PendingDeepLink
 import com.commit451.drebin451.share.ShareInstall
 import com.commit451.drebin451.share.ShareLinks
+
+internal val androidBuildInfo = AppBuildInfo(
+    versionName = BuildConfig.VERSION_NAME,
+    versionCode = BuildConfig.VERSION_CODE,
+    commitHash = BuildConfig.COMMIT_HASH,
+)
 
 class MainActivity : ComponentActivity() {
     private val updates = SelfUpdateNotifications(this)
@@ -63,7 +70,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            updates.Provide { App() }
+            updates.Provide { App(androidBuildInfo) }
         }
     }
 

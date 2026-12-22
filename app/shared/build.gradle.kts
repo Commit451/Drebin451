@@ -1,10 +1,7 @@
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.provider.Property
-import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
-import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -19,65 +16,6 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinSerialization)
-}
-
-abstract class GenerateAppBuildInfoTask : DefaultTask() {
-    @get:Input
-    abstract val versionName: Property<String>
-
-    @get:Input
-    abstract val versionCode: Property<String>
-
-    @get:Internal
-    abstract val repositoryDir: DirectoryProperty
-
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
-
-    init {
-        outputs.upToDateWhen { false }
-    }
-
-    @TaskAction
-    fun generate() {
-        val commitHash = currentCommitHash()
-        val outputFile = outputDir.get()
-            .file("com/commit451/drebin451/appinfo/GeneratedAppBuildInfo.kt")
-            .asFile
-        outputFile.parentFile.mkdirs()
-        val content =
-            """
-            package com.commit451.drebin451.appinfo
-
-            internal object GeneratedAppBuildInfo {
-                const val VERSION_NAME: String = "${versionName.get().toKotlinStringLiteral()}"
-                const val VERSION_CODE: Int = ${versionCode.get().toInt()}
-                const val COMMIT_HASH: String = "${commitHash.toKotlinStringLiteral()}"
-            }
-            """.trimIndent() + "\n"
-        if (!outputFile.exists() || outputFile.readText() != content) {
-            outputFile.writeText(content)
-        }
-    }
-
-    private fun currentCommitHash(): String {
-        val githubSha = System.getenv("GITHUB_SHA")
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-        if (githubSha != null) return githubSha
-
-        return runCatching {
-            val process = ProcessBuilder("git", "rev-parse", "HEAD")
-                .directory(repositoryDir.get().asFile)
-                .redirectErrorStream(true)
-                .start()
-            val output = process.inputStream.bufferedReader().readText().trim()
-            if (process.waitFor() == 0 && output.isNotBlank()) output else "unknown"
-        }.getOrDefault("unknown")
-    }
-
-    private fun String.toKotlinStringLiteral(): String =
-        replace("\\", "\\\\").replace("\"", "\\\"")
 }
 
 abstract class GenerateFirebaseWebConfigTask : DefaultTask() {
@@ -135,23 +73,13 @@ abstract class GenerateFirebaseWebConfigTask : DefaultTask() {
         replace("\\", "\\\\").replace("\"", "\\\"")
 }
 
-val generatedAppBuildInfoDir = layout.buildDirectory.dir("generated/source/appBuildInfo/commonMain/kotlin")
 val generatedFirebaseWebConfigDir = layout.buildDirectory.dir("generated/source/firebaseWebConfig/webMain/kotlin")
-val drebinVersionName = providers.gradleProperty("drebin451.versionName").orElse("1.0")
-val drebinVersionCode = providers.gradleProperty("drebin451.versionCode").orElse("1")
 val localFirebaseWebConfig = layout.projectDirectory.file("firebase-web-config.properties")
 val exampleFirebaseWebConfig = layout.projectDirectory.file("firebase-web-config.example.properties")
 val selectedFirebaseWebConfig = if (localFirebaseWebConfig.asFile.isFile) {
     localFirebaseWebConfig
 } else {
     exampleFirebaseWebConfig
-}
-
-val generateAppBuildInfo = tasks.register<GenerateAppBuildInfoTask>("generateAppBuildInfo") {
-    versionName.set(drebinVersionName)
-    versionCode.set(drebinVersionCode)
-    repositoryDir.set(rootProject.layout.projectDirectory)
-    outputDir.set(generatedAppBuildInfoDir)
 }
 
 val generateFirebaseWebConfig = tasks.register<GenerateFirebaseWebConfigTask>("generateFirebaseWebConfig") {
@@ -194,9 +122,6 @@ kotlin {
     }
 
     sourceSets {
-        commonMain {
-            kotlin.srcDir(generatedAppBuildInfoDir)
-        }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
 
@@ -264,5 +189,5 @@ kotlin {
 }
 
 tasks.matching { it.name.startsWith("compile") || it.name.endsWith("SourcesJar") }.configureEach {
-    dependsOn(generateAppBuildInfo, generateFirebaseWebConfig)
+    dependsOn(generateFirebaseWebConfig)
 }
