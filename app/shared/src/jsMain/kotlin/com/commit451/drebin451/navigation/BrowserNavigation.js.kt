@@ -7,13 +7,19 @@ import androidx.compose.runtime.rememberUpdatedState
 internal external fun drebinPushBrowserHistoryEntry()
 internal external fun drebinReplaceBrowserHistoryEntry()
 internal external fun drebinRequestBrowserBack(): Boolean
-private external fun drebinInstallBrowserBackHandler(callback: () -> Unit): () -> Unit
+private external fun drebinInstallBrowserNavigationHandler(callback: (String) -> Unit): () -> Unit
 
 @Composable
-internal actual fun BrowserBackNavigationEffect(onBack: () -> Unit) {
+internal actual fun BrowserNavigationEffect(
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+) {
     val currentOnBack = rememberUpdatedState(onBack)
+    val currentOnForward = rememberUpdatedState(onForward)
     DisposableEffect(Unit) {
-        val dispose = drebinInstallBrowserBackHandler { currentOnBack.value() }
+        val dispose = drebinInstallBrowserNavigationHandler { direction ->
+            if (direction == "forward") currentOnForward.value() else currentOnBack.value()
+        }
         onDispose { dispose() }
     }
 }

@@ -92,7 +92,10 @@ internal fun AppNavHost(
     navigator: AppNavigator,
 ) {
     val currentRoute = backStack.lastOrNull()
-    BrowserBackNavigationEffect(onBack = navigator::popFromBrowser)
+    BrowserNavigationEffect(
+        onBack = { navigator.popFromBrowser(isForward = false) },
+        onForward = { navigator.popFromBrowser(isForward = true) },
+    )
     PendingDeepLinkNavigationEffect(currentRoute = currentRoute, navigator = navigator)
 
     CompositionLocalProvider(LocalAppNavigator provides navigator) {

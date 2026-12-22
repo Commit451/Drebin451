@@ -15,18 +15,24 @@ internal external fun jsReplaceBrowserHistoryEntry()
 @JsFun("() => window.drebinRequestBrowserBack()")
 internal external fun jsRequestBrowserBack(): Boolean
 
-@JsFun("(callback) => window.drebinInstallBrowserBackHandler(callback)")
-private external fun jsInstallBrowserBackHandler(callback: (JsAny?) -> Unit): JsAny
+@JsFun("(callback) => window.drebinInstallBrowserNavigationHandler(callback)")
+private external fun jsInstallBrowserNavigationHandler(callback: (String) -> Unit): JsAny
 
 @JsFun("(dispose) => { dispose(); }")
-private external fun jsDisposeBrowserBackHandler(dispose: JsAny)
+private external fun jsDisposeBrowserNavigationHandler(dispose: JsAny)
 
 @Composable
-internal actual fun BrowserBackNavigationEffect(onBack: () -> Unit) {
+internal actual fun BrowserNavigationEffect(
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+) {
     val currentOnBack = rememberUpdatedState(onBack)
+    val currentOnForward = rememberUpdatedState(onForward)
     DisposableEffect(Unit) {
-        val dispose = jsInstallBrowserBackHandler { currentOnBack.value() }
-        onDispose { jsDisposeBrowserBackHandler(dispose) }
+        val dispose = jsInstallBrowserNavigationHandler { direction ->
+            if (direction == "forward") currentOnForward.value() else currentOnBack.value()
+        }
+        onDispose { jsDisposeBrowserNavigationHandler(dispose) }
     }
 }
 

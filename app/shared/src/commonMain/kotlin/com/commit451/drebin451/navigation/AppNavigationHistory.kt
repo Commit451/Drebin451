@@ -9,7 +9,7 @@ internal interface AppNavigationHistory {
 
     /**
      * Requests a platform back navigation. Returns true when the platform will report the back event
-     * asynchronously through [BrowserBackNavigationEffect]; false means the caller should pop itself.
+     * asynchronously through [BrowserNavigationEffect]; false means the caller should pop itself.
      */
     fun requestBack(): Boolean
 }

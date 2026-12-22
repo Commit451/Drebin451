@@ -7,6 +7,9 @@ import androidx.compose.runtime.Composable
  * Android has no browser history, so its actual implementation is a no-op.
  */
 @Composable
-internal expect fun BrowserBackNavigationEffect(onBack: () -> Unit)
+internal expect fun BrowserNavigationEffect(
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+)
 
 internal expect fun platformAppNavigationHistory(): AppNavigationHistory

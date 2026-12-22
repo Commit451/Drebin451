@@ -40,24 +40,32 @@
 
     <script src="/share-install.js"></script>
     <script>
-        // Keeps Compose Navigation's in-memory stack in sync with the browser Back button.
-        // Kotlin/JS and Kotlin/Wasm both call these globals from their platform actuals.
+        // Keeps Compose Navigation's in-memory stack in sync with the browser Back and Forward
+        // buttons. Kotlin/JS and Kotlin/Wasm both call these globals from their platform actuals.
         (function () {
-            var backHandlers = [];
+            var navigationHandlers = [];
+            // Position of the active browser history entry. Entries always get an increasing index,
+            // and a new push truncates any forward entries, so popstate can tell whether the browser
+            // moved back or forward by comparing the state's index to the current one.
+            var currentIndex = (window.history.state && typeof window.history.state.index === 'number')
+                ? window.history.state.index
+                : 0;
 
-            function nextDrebinHistoryState() {
+            function nextDrebinHistoryState(index) {
                 return {
                     drebin451: true,
-                    id: Date.now().toString(36) + Math.random().toString(36).slice(2)
+                    id: Date.now().toString(36) + Math.random().toString(36).slice(2),
+                    index: index
                 };
             }
 
             window.drebinPushBrowserHistoryEntry = function () {
-                window.history.pushState(nextDrebinHistoryState(), '', window.location.href);
+                currentIndex += 1;
+                window.history.pushState(nextDrebinHistoryState(currentIndex), '', window.location.href);
             };
 
             window.drebinReplaceBrowserHistoryEntry = function () {
-                window.history.replaceState(nextDrebinHistoryState(), '', window.location.href);
+                window.history.replaceState(nextDrebinHistoryState(currentIndex), '', window.location.href);
             };
 
             window.drebinRequestBrowserBack = function () {
@@ -65,16 +73,21 @@
                 return true;
             };
 
-            window.drebinInstallBrowserBackHandler = function (handler) {
-                backHandlers.push(handler);
+            window.drebinInstallBrowserNavigationHandler = function (handler) {
+                navigationHandlers.push(handler);
                 return function () {
-                    var index = backHandlers.indexOf(handler);
-                    if (index >= 0) backHandlers.splice(index, 1);
+                    var index = navigationHandlers.indexOf(handler);
+                    if (index >= 0) navigationHandlers.splice(index, 1);
                 };
             };
 
             window.addEventListener('popstate', function (event) {
-                backHandlers.slice().forEach(function (handler) { handler(event); });
+                var nextIndex = (event.state && typeof event.state.index === 'number')
+                    ? event.state.index
+                    : 0;
+                var direction = nextIndex > currentIndex ? 'forward' : 'back';
+                currentIndex = nextIndex;
+                navigationHandlers.slice().forEach(function (handler) { handler(direction); });
             });
         })();
 

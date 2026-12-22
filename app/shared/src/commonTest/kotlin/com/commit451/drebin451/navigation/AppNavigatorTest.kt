@@ -127,6 +127,66 @@ class AppNavigatorTest {
     }
 
     @Test
+    fun browserForward_restores_routes_popped_by_back() {
+        val history = RecordingNavigationHistory()
+        val app = App(id = "app-1", applicationId = "com.example.one")
+        val backStack = mutableListOf<AppRoute>(HomeRoute, AppDetailRoute(app), SettingsRoute)
+        val navigator = AppNavigator(backStack, history)
+
+        navigator.popFromBrowser(isForward = false)
+        navigator.popFromBrowser(isForward = false)
+        assertEquals(listOf<AppRoute>(HomeRoute), backStack)
+
+        navigator.popFromBrowser(isForward = true)
+        assertEquals(listOf<AppRoute>(HomeRoute, AppDetailRoute(app)), backStack)
+
+        navigator.popFromBrowser(isForward = true)
+        assertEquals(listOf<AppRoute>(HomeRoute, AppDetailRoute(app), SettingsRoute), backStack)
+    }
+
+    @Test
+    fun browserForward_does_nothing_when_there_is_no_forward_history() {
+        val history = RecordingNavigationHistory()
+        val backStack = mutableListOf<AppRoute>(HomeRoute, SettingsRoute)
+        val navigator = AppNavigator(backStack, history)
+
+        navigator.popFromBrowser(isForward = true)
+
+        assertEquals(listOf<AppRoute>(HomeRoute, SettingsRoute), backStack)
+    }
+
+    @Test
+    fun push_clears_browser_forward_history() {
+        val history = RecordingNavigationHistory()
+        val backStack = mutableListOf<AppRoute>(HomeRoute, SettingsRoute)
+        val navigator = AppNavigator(backStack, history)
+
+        navigator.popFromBrowser(isForward = false)
+        navigator.push(ApiKeysRoute)
+        assertEquals(listOf<AppRoute>(HomeRoute, ApiKeysRoute), backStack)
+
+        navigator.popFromBrowser(isForward = true)
+
+        assertEquals(listOf<AppRoute>(HomeRoute, ApiKeysRoute), backStack)
+    }
+
+    @Test
+    fun consumedBrowserBack_discards_browser_forward_history() {
+        val history = RecordingNavigationHistory()
+        val backStack = mutableListOf<AppRoute>(HomeRoute, SettingsRoute)
+        val navigator = AppNavigator(backStack, history)
+        navigator.popFromBrowser(isForward = false)
+        navigator.interceptBack { true }
+
+        navigator.popFromBrowser(isForward = false)
+
+        assertEquals(listOf<AppRoute>(HomeRoute), backStack)
+        assertEquals(1, history.pushes)
+        navigator.popFromBrowser(isForward = true)
+        assertEquals(listOf<AppRoute>(HomeRoute), backStack)
+    }
+
+    @Test
     fun replaceAll_clears_stack_and_replaces_current_history_entry() {
         val history = RecordingNavigationHistory()
         val backStack = mutableListOf<AppRoute>(SplashRoute, LoginRoute())

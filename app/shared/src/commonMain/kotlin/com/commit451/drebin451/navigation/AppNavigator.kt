@@ -6,6 +6,7 @@ internal class AppNavigator(
 ) {
     private var backInterceptor: (() -> Boolean)? = null
     private var bypassNextBrowserBackInterceptor = false
+    private val forwardStack = mutableListOf<AppRoute>()
 
     fun pop() {
         pop(allowInterception = true)
@@ -40,16 +41,29 @@ internal class AppNavigator(
 
     fun push(route: AppRoute) {
         backStack.add(route)
+        // A browser push truncates forward entries, so they can no longer be restored.
+        forwardStack.clear()
         history.pushEntry()
     }
 
     fun replaceAll(route: AppRoute) {
         backStack.clear()
+        forwardStack.clear()
         backStack.add(route)
         history.replaceEntry()
     }
 
     internal fun popFromBrowser() {
+        popFromBrowser(isForward = false)
+    }
+
+    internal fun popFromBrowser(isForward: Boolean) {
+        if (isForward) {
+            // Browser moved forward into an entry created earlier in this session.
+            val route = forwardStack.removeLastOrNull() ?: return
+            backStack.add(route)
+            return
+        }
         if (bypassNextBrowserBackInterceptor) {
             bypassNextBrowserBackInterceptor = false
             popBackStack()
@@ -57,7 +71,9 @@ internal class AppNavigator(
         }
         if (backInterceptor?.invoke() == true) {
             // The browser already moved back before popstate fired. Restore a matching entry when
-            // contextual UI consumes Back so browser and in-memory history stay aligned.
+            // contextual UI consumes Back so browser and in-memory history stay aligned. The
+            // replacement push also discards any browser forward entries.
+            forwardStack.clear()
             history.pushEntry()
             return
         }
@@ -66,7 +82,7 @@ internal class AppNavigator(
 
     private fun popBackStack() {
         if (backStack.size > 1) {
-            backStack.removeLastOrNull()
+            backStack.removeLastOrNull()?.let { forwardStack.add(it) }
         }
     }
 }
