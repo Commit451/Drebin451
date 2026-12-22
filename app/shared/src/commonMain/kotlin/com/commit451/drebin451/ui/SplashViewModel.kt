@@ -8,13 +8,31 @@ import com.commit451.drebin451.auth.hasRestoredSignedInUser
 import com.commit451.drebin451.auth.shouldShowLoggedOutAboutPage
 import com.commit451.drebin451.model.Config
 import com.commit451.drebin451.navigation.AboutRoute
+import com.commit451.drebin451.navigation.AppRoute
 import com.commit451.drebin451.navigation.LoginRoute
 import com.commit451.drebin451.navigation.requestedPublicLandingRoute
+import com.commit451.drebin451.share.PendingDeepLink
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/**
+ * Where a signed-out launch should land. Someone arriving through a shared app link (web or an
+ * Android App Link) is sent straight to login: the pending link is resolved by
+ * [com.commit451.drebin451.navigation.AppNavHost] once auth settles, so the public marketing
+ * landing page would only hide that intent and strand them on Home after signing in.
+ */
+internal fun loggedOutRoute(
+    hasPendingDeepLink: Boolean,
+    showAbout: Boolean,
+    publicLandingRoute: AppRoute?,
+): AppRoute = when {
+    hasPendingDeepLink -> LoginRoute()
+    showAbout -> publicLandingRoute ?: AboutRoute
+    else -> LoginRoute()
+}
 
 /**
  * Drives the splash screen: fetch the app [Config], then resolve auth. The result is exposed as
@@ -66,14 +84,15 @@ internal class SplashViewModel : ViewModel() {
             // sends returning users to the public landing page even though their session is valid.
             if (!hasRestoredSignedInUser()) {
                 val showAbout = shouldShowLoggedOutAboutPage()
+                val hasPendingDeepLink = PendingDeepLink.target.value != null
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        loggedOutRoute = if (showAbout) {
-                            requestedPublicLandingRoute() ?: AboutRoute
-                        } else {
-                            LoginRoute()
-                        },
+                        loggedOutRoute = loggedOutRoute(
+                            hasPendingDeepLink = hasPendingDeepLink,
+                            showAbout = showAbout,
+                            publicLandingRoute = requestedPublicLandingRoute(),
+                        ),
                     )
                 }
                 return@launch
