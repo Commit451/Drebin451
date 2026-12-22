@@ -9,6 +9,8 @@ data class AppDetailState(
     val loading: Boolean = true,
     // Drives the pull-to-refresh indicator; distinct from [loading] (the initial full-screen spinner).
     val refreshing: Boolean = false,
+    // A pull can finish between frames, or fail and leave the old versions in place.
+    val successfulRefreshes: Int = 0,
     val loadingMore: Boolean = false,
     val nextPageToken: String? = null,
     val uploading: Boolean = false,

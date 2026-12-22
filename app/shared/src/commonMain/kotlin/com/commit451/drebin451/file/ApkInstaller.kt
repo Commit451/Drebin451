@@ -27,9 +27,10 @@ interface ApkInstaller {
     /**
      * Runs the platform APK action for [version]. Android downloads and launches the system
      * installer; web downloads the APK file. No-op while an action is already in flight, and on
-     * platforms where [supported] is false.
+     * platforms where [supported] is false. A non-null [expectedSha256] requires a verified
+     * download before Android can hand a self-update to the system installer.
      */
-    fun install(version: AppVersion)
+    fun install(version: AppVersion, expectedSha256: String? = null)
 }
 
 @Composable

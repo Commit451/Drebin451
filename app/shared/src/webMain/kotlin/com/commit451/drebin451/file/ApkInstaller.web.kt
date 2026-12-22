@@ -28,7 +28,8 @@ actual fun rememberApkInstaller(): ApkInstaller {
             override val busyLabel = "Downloading…"
             override val state: InstallState get() = downloadState
 
-            override fun install(version: AppVersion) {
+            override fun install(version: AppVersion, expectedSha256: String?) {
+                if (expectedSha256 != null) return // Verified self-installs are Android only.
                 if (downloadState.phase == InstallPhase.Downloading ||
                     downloadState.phase == InstallPhase.Installing
                 ) {

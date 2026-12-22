@@ -67,6 +67,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Only our immutable notification PendingIntent can enter the auto-install path.
+             Public links and FCM intents still target the exported MainActivity directly. -->
+        <activity-alias
+            android:name=".SelfUpdate"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <!-- Serves downloaded APKs to the system installer as content:// URIs. The authority
              (applicationId + ".fileprovider") matches what ApkInstaller builds at runtime. -->
         <provider

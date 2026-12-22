@@ -35,6 +35,21 @@ Then build:
 Without signing credentials, release compilation remains available but the release artifact is not
 production-signed.
 
+### Android self-updates
+
+Use stable tags such as `1.2.3` or `v1.2.3`. `scripts/android-version.sh` stamps both APKs
+with the tag (without `v`) and a version code of `major * 1000000 + minor * 1000 + patch`
+(each part is 0–999). Main builds use the highest reachable release tag with a `-dev` suffix.
+The tag job uploads the same signed `Drebin451.apk` to Drebin451 **before** publishing it on
+GitHub. Keep `DREBIN_API_KEY` pointed at the owner of the official share, and don't rotate
+that share ID without updating `SelfUpdate.SHARE_ID`.
+
+On launch Android checks the latest published GitHub release without sending account credentials.
+Tapping the update notification opens the official share after sign-in. Unlike ordinary links,
+this starts the matching build's download and checks the GitHub asset's SHA-256 before opening
+Android's installer. Test with two successive tags: confirm one notification, cancel the installer,
+then reopen the ordinary share link and verify it doesn't auto-install.
+
 ### Shared-link installs
 
 `/app/{shareId}` (including `/releases/{versionId}`) previews only the label and launcher
@@ -52,7 +67,7 @@ privately for up to 24 hours while awaiting sign-in and discards it after use or
 On first launch the share build uses the default browser's HTTPS Auth Tab to return the path
 once, via a fragment. The browser must have the original storage and verify the installed
 signing key against `drebin451.com/.well-known/assetlinks.json`. No clipboard access, device
-matching, credentials or share IDs in the APK. If storage, verification or Auth Tabs are
+matching, credentials or per-recipient share IDs in the APK. If storage, verification or Auth Tabs are
 unavailable, return to the page and use **Open in Drebin451**, or reopen the original link.
 
 For a device check, start with a clean install on a test phone and use the default Android

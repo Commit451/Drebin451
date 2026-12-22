@@ -15,6 +15,7 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.commit451.drebin451.auth.initializeAuth
 import com.commit451.drebin451.push.PushData
+import com.commit451.drebin451.push.SelfUpdateNotifications
 import com.commit451.drebin451.share.DeepLink
 import com.commit451.drebin451.share.InstallHandoff
 import com.commit451.drebin451.share.PendingDeepLink
@@ -22,6 +23,7 @@ import com.commit451.drebin451.share.ShareInstall
 import com.commit451.drebin451.share.ShareLinks
 
 class MainActivity : ComponentActivity() {
+    private val updates = SelfUpdateNotifications(this)
     private val installHandoff by lazy {
         val prefs = applicationContext.getSharedPreferences("share-install", MODE_PRIVATE)
         InstallHandoff(
@@ -62,6 +64,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             App()
+            updates.CheckOnLaunch()
         }
     }
 
@@ -111,7 +114,7 @@ class MainActivity : ComponentActivity() {
                     PushData.appVersionDeepLink(appId, versionId)
                 }
             }
-        val target = DeepLink.parse(link) ?: return false
+        val target = updates.fromTap(intent) ?: DeepLink.parse(link) ?: return false
         installHandoff.cancel()
         PendingDeepLink.set(target)
         return true

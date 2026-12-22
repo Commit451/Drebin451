@@ -31,6 +31,11 @@ class Drebin451Application : Application() {
         ).apply {
             description = "New versions of apps you follow"
         }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val selfUpdates = NotificationChannel(
+            NotificationChannels.SELF_UPDATES,
+            "Drebin451 updates",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        )
+        getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(channel, selfUpdates))
     }
 }
