@@ -138,6 +138,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
                         },
                         nextPageToken = page.nextPageToken,
                         refreshing = false,
+                        successfulRefreshes = it.successfulRefreshes + 1,
                     )
                 }
             } catch (t: Throwable) {

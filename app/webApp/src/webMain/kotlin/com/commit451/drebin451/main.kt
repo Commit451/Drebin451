@@ -15,6 +15,6 @@ fun main() {
     // Compose starts, so Home can add it to Shared and route to detail once splash/login resolve.
     captureWebDeepLink()
     ComposeViewport(viewportContainerId = "compose-root") {
-        App()
+        App(webBuildInfo)
     }
 }

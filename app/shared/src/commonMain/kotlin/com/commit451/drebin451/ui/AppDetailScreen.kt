@@ -134,6 +134,8 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
         }
     }
 
+    route.selfUpdate?.let { SelfUpdateEffect(it, state, installer, vm::notify) }
+
     // Surface install failures (download error, or the unknown-sources permission left off).
     LaunchedEffect(installer.state) {
         val install = installer.state

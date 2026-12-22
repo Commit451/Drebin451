@@ -8,4 +8,6 @@ data class InstallState(
     val phase: InstallPhase = InstallPhase.Idle,
     val versionId: String = "",
     val message: String = "",
+    // Only present while downloading a verified self-update, never during installer handoff.
+    val expectedSha256: String? = null,
 )

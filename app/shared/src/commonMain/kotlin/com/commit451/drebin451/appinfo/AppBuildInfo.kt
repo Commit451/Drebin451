@@ -1,6 +1,8 @@
 package com.commit451.drebin451.appinfo
 
-internal data class AppBuildInfo(
+import androidx.compose.runtime.staticCompositionLocalOf
+
+data class AppBuildInfo(
     val versionName: String,
     val versionCode: Int,
     val commitHash: String,
@@ -15,8 +17,6 @@ internal data class AppBuildInfo(
         get() = commitHash.trim().ifBlank { "unknown" }
 }
 
-internal fun currentAppBuildInfo(): AppBuildInfo = AppBuildInfo(
-    versionName = GeneratedAppBuildInfo.VERSION_NAME,
-    versionCode = GeneratedAppBuildInfo.VERSION_CODE,
-    commitHash = GeneratedAppBuildInfo.COMMIT_HASH,
-)
+internal val LocalAppBuildInfo = staticCompositionLocalOf<AppBuildInfo> {
+    error("No AppBuildInfo provided")
+}

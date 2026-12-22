@@ -7,6 +7,10 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+val appVersionName: String by project(":app").extra
+val appVersionCode: Int by project(":app").extra
+val appCommitHash: String by project(":app").extra
+
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.isFile) file.inputStream().use(::load)
@@ -80,8 +84,9 @@ android {
         buildConfigField("boolean", "SHARE_INSTALL", shareInstall.toString())
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = providers.gradleProperty("drebin451.versionCode").get().toInt()
-        versionName = providers.gradleProperty("drebin451.versionName").get()
+        versionCode = appVersionCode
+        versionName = appVersionName
+        buildConfigField("String", "COMMIT_HASH", "\"$appCommitHash\"")
         if (!googleServicesConfigured) {
             // Keep R.string.default_web_client_id available to secret-free fork builds. Configured
             // builds get the real value from the Google Services Gradle plugin instead.
