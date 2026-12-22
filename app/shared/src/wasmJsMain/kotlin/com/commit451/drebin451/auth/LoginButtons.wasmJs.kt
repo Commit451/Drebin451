@@ -15,8 +15,7 @@ import com.mmk.kmpauth.uihelper.google.GoogleSignInButton
 import kotlinx.coroutines.launch
 
 /**
- * Web Google sign-in. The flow is implemented per web backend because Firebase's popup API is a JS
- * external, but it signs into the same gitlive Firebase Auth instance used by the rest of the app.
+ * The Firebase popup signs into the same gitlive Firebase Auth instance used by the rest of the app.
  * That keeps web on Firebase's hosted OAuth redirect flow instead of Google Identity Services'
  * JavaScript-origin-bound ID token prompt.
  */
@@ -59,9 +58,3 @@ internal suspend fun signInWithGoogle(existingEmail: String, existingPassword: S
         throw Exception(t.message ?: "Google sign-in was cancelled.", t)
     }
 }
-
-/**
- * Opens the Firebase Auth Google popup and suspends until the user signs in or cancels. Implemented
- * per web backend since the JS/Wasm external interop differs slightly.
- */
-internal expect suspend fun firebaseSignInWithGooglePopup(existingEmail: String, existingPassword: String)

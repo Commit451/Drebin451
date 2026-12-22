@@ -41,7 +41,7 @@
     <script src="/share-install.js"></script>
     <script>
         // Keeps Compose Navigation's in-memory stack in sync with the browser Back and Forward
-        // buttons. Kotlin/JS and Kotlin/Wasm both call these globals from their platform actuals.
+        // buttons. Kotlin/Wasm calls these globals through its browser interop layer.
         (function () {
             var navigationHandlers = [];
             // Position of the active browser history entry. Entries always get an increasing index,
@@ -255,7 +255,7 @@
 
         // Keeps the browser File object behind a short-lived token. Kotlin receives only metadata;
         // the upload bridge below gives the original File directly to fetch/FormData, so even a 1 GiB
-        // APK is never converted to base64 or copied into the Wasm/JS heap.
+        // APK is never converted to base64 or copied into Wasm memory.
         window.drebinPickedApks = window.drebinPickedApks || Object.create(null);
         window.drebinApkUploadControllers = window.drebinApkUploadControllers || Object.create(null);
         window.drebinPickApk = function () {
@@ -335,7 +335,7 @@
         };
 
         // Starts a browser download for APK bytes that the Kotlin app already fetched through the
-        // authenticated API. Kept in plain JS so both Kotlin/JS and Kotlin/Wasm can share it.
+        // authenticated API.
         window.drebinDownloadApk = function (fileName, contentType, base64) {
             var binary = atob(String(base64 || ''));
             var bytes = new Uint8Array(binary.length);

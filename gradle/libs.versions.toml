@@ -85,7 +85,7 @@ kmpalette-extensions-network = { module = "com.materialkolor.palette:extensions-
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 # FCM (Android client). Version comes from firebase-bom.
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
-# gitlive fork that publishes js + wasmJs variants alongside android/ios/jvm.
+# The gitlive fork publishes Firebase Auth for both Android and wasmJs.
 firebase-auth-gitlive = { module = "com.jawnnypoo:firebase-auth", version.ref = "gitliveFirebase" }
 # Drebin451 uses KMPAuth's Google provider on Android and its branded UI helper on all clients.
 kmpauth-google = { module = "io.github.mirzemehdi:kmpauth-google", version.ref = "kmpauth" }

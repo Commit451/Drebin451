@@ -1,10 +1,16 @@
 ## Build
 
-A clean public checkout builds and tests without production credentials:
+The CI test jobs run Android host and JVM unit tests without production credentials:
 
 ```shell
-./gradlew test
+./gradlew :app:androidApp:testDebugUnitTest \
+  :app:shared:testAndroidHostTest :core:testAndroidHostTest \
+  :core:jvmTest :server:test
 ```
+
+Unit tests don't require a browser, a web distribution or release packages. The PR workflow
+also runs the credential-preparation unit tests with synthetic values. The heavier server
+packaging check is available separately via `scripts/check-server-secret-packaging.sh`.
 
 Firebase-backed sign-in, production Android signing, deployment, and release publishing require
 local credentials. See [docs/secrets.md](docs/secrets.md) for the complete GitHub Actions and local
@@ -84,14 +90,18 @@ verify the matching detail opens once, Back shows Home, and relaunch does not re
 Repeat with a release URL, a revoked link, and a cancelled browser tab. Local unsigned or
 debug-signed builds cannot validate the production callback without a matching association.
 
-### Local web configuration
+### Web deployment (Wasm only)
+
+The site requires a browser with WasmGC. Only the web deploy job builds the distribution.
+Firebase Hosting serves `app/webApp/build/dist/wasmJs/productionExecutable`. The `webApp.js`
+launcher and browser interop scripts are still required to run the Wasm application.
 
 Copy the safe template and replace its placeholders with your Firebase web app settings:
 
 ```shell
 cp app/shared/firebase-web-config.example.properties \
   app/shared/firebase-web-config.properties
-./gradlew :app:webApp:composeCompatibilityBrowserDistribution
+./gradlew :app:webApp:wasmJsBrowserDistribution
 ```
 
 Firebase web identifiers are public in the deployed browser bundle, but production values are kept

@@ -13,8 +13,7 @@ import kotlin.io.encoding.Base64
 
 /**
  * Web APK action: browsers cannot install Android APKs, so expose the same version action as an
- * authenticated file download instead. Shared across js + wasmJs; the final browser download handoff
- * lives in a tiny per-target bridge to plain JS.
+ * authenticated file download instead.
  */
 @Composable
 actual fun rememberApkInstaller(): ApkInstaller {
@@ -63,9 +62,3 @@ private fun AppVersion.downloadFileName(): String {
     val baseName = applicationId.ifBlank { id.ifBlank { "app" } }
     return if (baseName.endsWith(".apk", ignoreCase = true)) baseName else "$baseName.apk"
 }
-
-/**
- * Starts a browser download for the already-authenticated APK bytes. Implemented per web backend
- * because Kotlin/JS and Kotlin/Wasm call JavaScript globals differently.
- */
-internal expect fun downloadApkRaw(fileName: String, contentType: String, base64: String)

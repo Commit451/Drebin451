@@ -1,4 +1,4 @@
-// Shared by the JS and Wasm landing page and the lightweight Android Auth Tab callback.
+// Shared by the Wasm landing page and the lightweight Android Auth Tab callback.
 (function () {
     'use strict';
     const origin = 'https://drebin451.com';

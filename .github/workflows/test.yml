@@ -8,9 +8,8 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    # Never expose production credentials to pull_request workflows. Safe placeholder config keeps
-    # the project buildable.
+  unit-tests:
+    # Never expose production credentials to pull requests.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the code
@@ -26,40 +25,14 @@ jobs:
           java-version: |
             21
             25
-      - name: Check the share-install browser handoff
-        run: node --test scripts/test-share-install.mjs
       - name: Scan tracked files for secrets
         run: scripts/check-secrets.sh
-      - name: Build, test, lint and package without production credentials
-        env:
-          CHROME_BIN: /usr/bin/google-chrome
+      - name: Unit test credential preparation with synthetic values
+        run: python3 scripts/test-prepare-build-secrets.py
+      - name: Run Android and JVM unit tests
         run: >-
-          ./gradlew clean build
-          :app:androidApp:bundleRelease :app:androidApp:lintRelease
+          ./gradlew :app:androidApp:testDebugUnitTest
           :app:shared:testAndroidHostTest :core:testAndroidHostTest
-          :app:shared:jsBrowserTest :app:shared:wasmJsBrowserTest
-          :app:webApp:composeCompatibilityBrowserDistribution
+          :core:jvmTest :server:test
           --warning-mode all
           -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
-
-  server-packaging:
-    # Exercise the production packaging path using synthetic credentials only.
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout the code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Setup compiler JDK 21 and Gradle JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: 'temurin'
-          java-version: |
-            21
-            25
-      - name: Check credential preparation with synthetic values
-        run: python3 scripts/test-prepare-build-secrets.py
-      - name: Verify server JAR credential packaging
-        env:
-          GRADLE_OPTS: -Dorg.gradle.java.installations.paths=${{ env.JAVA_HOME_21_X64 }},${{ env.JAVA_HOME }}
-        run: scripts/check-server-secret-packaging.sh

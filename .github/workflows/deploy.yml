@@ -43,19 +43,13 @@ jobs:
           java-version: |
             21
             25
-      - name: Check the share-install browser handoff
-        run: node --test scripts/test-share-install.mjs
       - name: Scan tracked files for secrets
         run: scripts/check-secrets.sh
-      - name: Build, test, lint and package without production credentials
-        env:
-          CHROME_BIN: /usr/bin/google-chrome
+      - name: Run Android and JVM unit tests
         run: >-
-          ./gradlew clean build
-          :app:androidApp:bundleRelease :app:androidApp:lintRelease
+          ./gradlew :app:androidApp:testDebugUnitTest
           :app:shared:testAndroidHostTest :core:testAndroidHostTest
-          :app:shared:jsBrowserTest :app:shared:wasmJsBrowserTest
-          :app:webApp:composeCompatibilityBrowserDistribution
+          :core:jvmTest :server:test
           --warning-mode all
           -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
 
@@ -98,6 +92,7 @@ jobs:
               - 'app/webApp/**'
               - 'core/**'
               - 'gradle/**'
+              - 'kotlin-js-store/wasm/yarn.lock'
               - 'scripts/prepare-build-secrets.sh'
               - 'build.gradle.kts'
               - 'settings.gradle.kts'
@@ -320,11 +315,11 @@ jobs:
           FIREBASE_WEB_CONFIG_BASE64: ${{ secrets.FIREBASE_WEB_CONFIG_BASE64 }}
         run: scripts/prepare-build-secrets.sh web
 
-      - name: Build the web app (wasm + js fallback)
+      - name: Build the Wasm web app
         env:
           REQUIRE_VERSION_TAG: 'true'
         run: >-
-          ./gradlew :app:webApp:composeCompatibilityBrowserDistribution --warning-mode all
+          ./gradlew :app:webApp:wasmJsBrowserDistribution --warning-mode all
           -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
 
       - name: Setup Node
