@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,59 +27,73 @@ import com.commit451.drebin451.BuildConfig
 import com.commit451.drebin451.R
 import com.commit451.drebin451.share.SelfUpdate
 import com.commit451.drebin451.share.ShareLinks
+import com.commit451.drebin451.update.LocalSelfUpdateSettings
+import com.commit451.drebin451.update.SelfUpdateSettings
 import com.commit451.drebin451.update.checkForSelfUpdate
 import com.commit451.drebin451.update.isNewerThan
-import kotlinx.coroutines.async
 
+private const val CHECK_ON_STARTUP = "check-on-startup"
 private const val LAST_NOTIFIED = "last-notified"
 private const val ASKED_PERMISSION = "asked-permission"
 private const val VERSION = "version"
 private const val SHA256 = "sha256"
 
-/** One check per UI launch, not per rotation or background FCM process start. */
-internal class StartupUpdate(application: Application) : AndroidViewModel(application) {
+/** Keep the preference, current check and permission request across Activity recreation. */
+internal class SelfUpdateViewModel(application: Application) : AndroidViewModel(application) {
     val prefs = application.getSharedPreferences("self-update", Context.MODE_PRIVATE)
-    val result = viewModelScope.async { checkForSelfUpdate(prefs.getString(LAST_NOTIFIED, null)) }
-    var pendingPermission by mutableStateOf<SelfUpdate?>(null)
+    val settings = SelfUpdateSettings(
+        scope = viewModelScope,
+        readEnabled = { default -> prefs.getBoolean(CHECK_ON_STARTUP, default) },
+        saveEnabled = { enabled -> prefs.edit { putBoolean(CHECK_ON_STARTUP, enabled) } },
+        lastNotified = { prefs.getString(LAST_NOTIFIED, null) },
+        lookup = ::checkForSelfUpdate,
+    )
+    var requestingPermission by mutableStateOf(false)
 }
 
 internal class SelfUpdateNotifications(private val activity: ComponentActivity) {
-    private val check by activity.viewModels<StartupUpdate>()
+    private val check by activity.viewModels<SelfUpdateViewModel>()
 
     @Composable
-    fun CheckOnLaunch() {
-        LaunchedEffect(Unit) {
-            val update = check.result.await() ?: return@LaunchedEffect
+    fun Provide(content: @Composable () -> Unit) {
+        val settings = check.settings
+        CompositionLocalProvider(LocalSelfUpdateSettings provides settings, content = content)
+        val update = settings.pendingUpdate ?: return
+        LaunchedEffect(update) {
             activity.lifecycle.withResumed {
+                if (settings.pendingUpdate != update || check.requestingPermission) return@withResumed
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                     activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
                 ) {
-                    post(update)
+                    settings.notificationFinished(post(update))
                 } else if (!check.prefs.getBoolean(ASKED_PERMISSION, false) &&
                     !activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
                 ) {
                     check.prefs.edit { putBoolean(ASKED_PERMISSION, true) }
-                    check.pendingPermission = update
+                    check.requestingPermission = true
+                } else {
+                    settings.notificationFinished(posted = false)
                 }
             }
         }
-        check.pendingPermission?.let { update ->
+        if (check.requestingPermission) {
             RequestNotificationPermission { granted ->
-                check.pendingPermission = null
-                if (granted) post(update)
+                check.requestingPermission = false
+                if (settings.pendingUpdate == update) settings.notificationFinished(granted && post(update))
             }
         }
     }
 
     private val alias get() = ComponentName(activity, "${activity.packageName}.SelfUpdate")
 
-    private fun post(update: SelfUpdate) {
+    private fun post(update: SelfUpdate): Boolean {
+        if (!check.settings.shouldNotify(update)) return false
         val manager = activity.getSystemService(NotificationManager::class.java)
-        if (!manager.areNotificationsEnabled() || check.prefs.getString(LAST_NOTIFIED, null) == update.version) return
+        if (!manager.areNotificationsEnabled()) return false
         val channel = NotificationChannels.SELF_UPDATES
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE
-        ) return
+        ) return false
         val intent = Intent(Intent.ACTION_VIEW, ShareLinks.appUrl(SelfUpdate.SHARE_ID).toUri()).apply {
             component = alias
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -96,11 +111,13 @@ internal class SelfUpdateNotifications(private val activity: ComponentActivity) 
             .setAutoCancel(true)
             .setContentIntent(tap)
             .build()
-        try {
+        return try {
             manager.notify(channel, 0, notification)
             check.prefs.edit { putString(LAST_NOTIFIED, update.version) }
+            true
         } catch (_: SecurityException) {
             // Notifications were disabled between the permission check and posting.
+            false
         }
     }
 

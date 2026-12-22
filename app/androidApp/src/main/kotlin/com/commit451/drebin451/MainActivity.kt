@@ -63,8 +63,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            App()
-            updates.CheckOnLaunch()
+            updates.Provide { App() }
         }
     }
 

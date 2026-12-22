@@ -44,7 +44,10 @@ The tag job uploads the same signed `Drebin451.apk` to Drebin451 **before** publ
 GitHub. Keep `DREBIN_API_KEY` pointed at the owner of the official share, and don't rotate
 that share ID without updating `SelfUpdate.SHARE_ID`.
 
-On launch Android checks the latest published GitHub release without sending account credentials.
+On Android, **Settings → Check for updates on startup** defaults to on and is saved on this
+installation, not the user account. **Check for updates** works even with startup checks off and
+can redisplay a dismissed update. Both check the latest published GitHub release without sending
+account credentials.
 Tapping the update notification opens the official share after sign-in. Unlike ordinary links,
 this starts the matching build's download and checks the GitHub asset's SHA-256 before opening
 Android's installer. Test with two successive tags: confirm one notification, cancel the installer,

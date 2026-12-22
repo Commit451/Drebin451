@@ -1,6 +1,7 @@
 package com.commit451.drebin451.update
 
 import com.commit451.drebin451.appinfo.currentAppBuildInfo
+import com.commit451.drebin451.download.DREBIN451_APK_RELEASE_ASSET_NAME
 import com.commit451.drebin451.share.SelfUpdate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -29,16 +30,18 @@ private val sha256Digest = Regex("sha256:[a-f0-9]{64}")
 
 private fun String.versionParts() = stableVersion.matchEntire(this)?.destructured?.toList()?.map(String::toInt)
 
-fun SelfUpdate.isNewerThan(installed: String): Boolean {
-    val current = installed.removeSuffix("-dev").versionParts() ?: return false
-    val candidate = version.versionParts() ?: return false
-    val difference = candidate.zip(current).firstOrNull { (a, b) -> a != b } ?: return false
-    return difference.first > difference.second
+private fun SelfUpdate.compareToInstalled(installed: String): Int? {
+    val current = installed.removeSuffix("-dev").versionParts() ?: return null
+    val candidate = version.versionParts() ?: return null
+    val difference = candidate.zip(current).firstOrNull { (a, b) -> a != b } ?: return 0
+    return difference.first.compareTo(difference.second)
 }
 
+fun SelfUpdate.isNewerThan(installed: String): Boolean = (compareToInstalled(installed) ?: 0) > 0
+
 /** Never use Api's client here: it proactively attaches the user's Firebase bearer token. */
-suspend fun checkForSelfUpdate(lastNotified: String?): SelfUpdate? = withContext(Dispatchers.IO) {
-    checkForSelfUpdate(currentAppBuildInfo().versionName, lastNotified) {
+suspend fun checkForSelfUpdate(): UpdateCheckResult = withContext(Dispatchers.IO) {
+    checkForSelfUpdate(currentAppBuildInfo().versionName) {
         val url = URL("https://api.github.com/repos/Commit451/Drebin451/releases/latest")
         val connection = url.openConnection() as HttpURLConnection
         try {
@@ -57,22 +60,21 @@ suspend fun checkForSelfUpdate(lastNotified: String?): SelfUpdate? = withContext
 
 internal suspend fun checkForSelfUpdate(
     installed: String,
-    lastNotified: String? = null,
     fetch: suspend () -> String,
-): SelfUpdate? {
+): UpdateCheckResult {
     val release = try {
         json.decodeFromString<Release>(fetch())
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        // Offline, blocked, rate limited or malformed: try again on the next UI launch.
-        return null
+        return UpdateCheckResult.Failed
     }
-    if (release.draft || release.prerelease) return null
-    val version = release.tag.removePrefix("v")
-    if (version == lastNotified) return null
-    val apk = release.assets.firstOrNull { it.name == "Drebin451.apk" } ?: return null
-    if (apk.state != "uploaded" || apk.size <= 0) return null
-    val digest = apk.digest?.takeIf(sha256Digest::matches) ?: return null
-    return SelfUpdate(version, digest.removePrefix("sha256:")).takeIf { it.isNewerThan(installed) }
+    if (release.draft || release.prerelease) return UpdateCheckResult.Failed
+    val apk = release.assets.firstOrNull { it.name == DREBIN451_APK_RELEASE_ASSET_NAME }
+        ?: return UpdateCheckResult.Failed
+    if (apk.state != "uploaded" || apk.size <= 0) return UpdateCheckResult.Failed
+    val digest = apk.digest?.takeIf(sha256Digest::matches) ?: return UpdateCheckResult.Failed
+    val update = SelfUpdate(release.tag.removePrefix("v"), digest.removePrefix("sha256:"))
+    val comparison = update.compareToInstalled(installed) ?: return UpdateCheckResult.Failed
+    return if (comparison > 0) UpdateCheckResult.Available(update) else UpdateCheckResult.UpToDate
 }

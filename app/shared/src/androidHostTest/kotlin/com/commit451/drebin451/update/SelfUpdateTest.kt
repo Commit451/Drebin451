@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SelfUpdateTest {
@@ -22,11 +22,11 @@ class SelfUpdateTest {
 
     @Test
     fun detects_a_newer_published_apk_by_numeric_tag_and_keeps_its_digest() = runTest {
-        val update = checkForSelfUpdate("1.0.9") { release }
-        assertEquals("1.0.10", update?.version)
-        assertEquals(hash, update?.sha256)
-        assertNull(checkForSelfUpdate("1.0.10") { release })
-        assertNull(checkForSelfUpdate("1.1.0") { release })
+        val update = assertIs<UpdateCheckResult.Available>(checkForSelfUpdate("1.0.9") { release }).update
+        assertEquals("1.0.10", update.version)
+        assertEquals(hash, update.sha256)
+        assertEquals(UpdateCheckResult.UpToDate, checkForSelfUpdate("1.0.10") { release })
+        assertEquals(UpdateCheckResult.UpToDate, checkForSelfUpdate("1.1.0") { release })
     }
 
     @Test
@@ -43,22 +43,22 @@ class SelfUpdateTest {
             release.replace(hash, "bad"),
             release.replace("sha256:", "md5:"),
             "not json",
-        )) assertNull(checkForSelfUpdate("1.0.0") { bad }, bad)
-        assertNull(checkForSelfUpdate("unknown") { release })
-        assertNull(checkForSelfUpdate("1.0.0") { throw SecurityException("network blocked") })
-        assertNull(checkForSelfUpdate("1.0.0") { throw IOException("offline") })
+        )) assertEquals(UpdateCheckResult.Failed, checkForSelfUpdate("1.0.0") { bad }, bad)
+        assertEquals(UpdateCheckResult.Failed, checkForSelfUpdate("unknown") { release })
+        assertEquals(UpdateCheckResult.Failed, checkForSelfUpdate("1.0.0") { throw SecurityException("network blocked") })
+        assertEquals(UpdateCheckResult.Failed, checkForSelfUpdate("1.0.0") { throw IOException("offline") })
         assertFailsWith<CancellationException> {
             checkForSelfUpdate("1.0.0") { throw CancellationException() }
         }
-        assertEquals("1.0.10", checkForSelfUpdate("1.0.9-dev") { release.replace("v1", "1") }?.version)
+        val dev = checkForSelfUpdate("1.0.9-dev") { release.replace("v1", "1") }
+        assertEquals("1.0.10", assertIs<UpdateCheckResult.Available>(dev).update.version)
     }
 
     @Test
-    fun ignores_stale_taps_and_repeat_notifications() = runTest {
-        val update = checkForSelfUpdate("1.0.9") { release }!!
+    fun ignores_stale_taps() = runTest {
+        val update = assertIs<UpdateCheckResult.Available>(checkForSelfUpdate("1.0.9") { release }).update
         assertTrue(update.isNewerThan("1.0.9"))
         assertFalse(update.isNewerThan("1.0.10"))
         assertFalse(update.isNewerThan("1.0.11-dev"))
-        assertNull(checkForSelfUpdate("1.0.9", lastNotified = "1.0.10") { release })
     }
 }

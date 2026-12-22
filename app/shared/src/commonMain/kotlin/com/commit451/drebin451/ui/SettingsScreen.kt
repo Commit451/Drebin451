@@ -11,23 +11,34 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.commit451.drebin451.api.Api
@@ -51,6 +63,8 @@ import com.commit451.drebin451.navigation.ApiKeysRoute
 import com.commit451.drebin451.navigation.LocalAppNavigator
 import com.commit451.drebin451.navigation.LoginRoute
 import com.commit451.drebin451.navigation.SubscriptionRoute
+import com.commit451.drebin451.update.LocalSelfUpdateSettings
+import com.commit451.drebin451.update.SelfUpdateSettings
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,6 +74,8 @@ internal fun SettingsScreen() {
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val buildInfo = remember { currentAppBuildInfo() }
+    val updates = LocalSelfUpdateSettings.current
+    val snackbar = remember { SnackbarHostState() }
     val user by UserManager.user.collectAsStateWithLifecycle()
     var overflowExpanded by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -67,7 +83,16 @@ internal fun SettingsScreen() {
     var deletingAccount by remember { mutableStateOf(false) }
     var deleteAccountError by remember { mutableStateOf<String?>(null) }
 
+    updates?.message?.let { message ->
+        LaunchedEffect(message) {
+            snackbar.showSnackbar(message)
+            updates.messageShown()
+        }
+    }
+
     DrebinGradientScaffold(
+        contentUnderlapsNavigationBar = false,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { AppBarTitleText("Settings") },
@@ -101,7 +126,9 @@ internal fun SettingsScreen() {
     ) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val horizontalMargin = ContentLayout.horizontalMargin(maxWidth)
-            Column(Modifier.fillMaxSize().padding(horizontal = horizontalMargin)) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = horizontalMargin),
+            ) {
                 if (shouldShowDrebin451ApkDownload()) {
                     OutlinedButton(
                         onClick = { uriHandler.openUri(DREBIN451_LATEST_APK_DOWNLOAD_URL) },
@@ -153,6 +180,7 @@ internal fun SettingsScreen() {
                     headlineContent = { Text("Commit") },
                     supportingContent = { Text(buildInfo.commitHashLabel) },
                 )
+                if (updates != null) UpdateControls(updates)
                 ListItem(
                     headlineContent = { Text("Privacy Policy") },
                     supportingContent = { Text("commit451.com/privacy") },
@@ -267,6 +295,38 @@ internal fun SettingsScreen() {
                 ) { Text("Cancel") }
             },
         )
+    }
+}
+
+@Composable
+private fun UpdateControls(updates: SelfUpdateSettings) {
+    ListItem(
+        headlineContent = { Text("Check for updates on startup") },
+        supportingContent = { Text("Notify me when a new version of Drebin451 is available.") },
+        trailingContent = { Switch(checked = updates.automatic, onCheckedChange = null) },
+        modifier = Modifier.toggleable(
+            value = updates.automatic,
+            role = Role.Switch,
+            onValueChange = updates::setAutomaticChecks,
+        ),
+    )
+    OutlinedButton(
+        onClick = updates::checkNow,
+        enabled = !updates.checking,
+        colors = ButtonDefaults.outlinedButtonColors(disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        if (updates.checking) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = LocalContentColor.current,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(if (updates.checking) "Checking…" else "Check for updates")
     }
 }
 
