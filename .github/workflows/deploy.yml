@@ -36,13 +36,11 @@ jobs:
           persist-credentials: false
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - name: Setup compiler JDK 21 and Gradle JDK 25
+      - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'zulu'
-          java-version: |
-            21
-            25
+          java-version: '21'
       - name: Scan tracked files for secrets
         run: scripts/check-secrets.sh
       - name: Run Android and JVM unit tests
@@ -51,7 +49,6 @@ jobs:
           :app:shared:testAndroidHostTest :core:testAndroidHostTest
           :core:jvmTest :server:test
           --warning-mode all
-          -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
 
   changes:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -110,13 +107,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup compiler JDK 21 and Gradle JDK 25
+      - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
-          java-version: |
-            21
-            25
+          java-version: '21'
 
       - name: Prepare deploy credentials and bundled server keys
         env:
@@ -134,7 +129,6 @@ jobs:
         run: >-
           ./gradlew :server:shadowJar -PembedServerSecrets=true --no-build-cache --no-configuration-cache
           --warning-mode all
-          -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
 
       - name: Setup gcloud CLI
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
@@ -247,13 +241,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Setup compiler JDK 21 and Gradle JDK 25
+      - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'zulu'
-          java-version: |
-            21
-            25
+          java-version: '21'
       - name: Prepare Android release credentials
         env:
           FIREBASE_ANDROID_CONFIG_BASE64: ${{ secrets.FIREBASE_ANDROID_CONFIG_BASE64 }}
@@ -268,9 +260,7 @@ jobs:
           ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: >-
-          ./gradlew :app:androidApp:assembleRelease --warning-mode all
-          -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
+        run: ./gradlew :app:androidApp:assembleRelease --warning-mode all
 
       - name: Publish APK to Drebin451
         uses: Commit451/drebin451-release@6bd9c5cc88b9f2b00d9bd6e63131fbc75ce5a18f # v1.0.2
@@ -290,13 +280,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Setup compiler JDK 21 and Gradle JDK 25
+      - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
-          java-version: |
-            21
-            25
+          java-version: '21'
 
       - name: Check that the landing page can download the shared-install APK
         env:
@@ -318,9 +306,7 @@ jobs:
       - name: Build the Wasm web app
         env:
           REQUIRE_VERSION_TAG: 'true'
-        run: >-
-          ./gradlew :app:webApp:wasmJsBrowserDistribution --warning-mode all
-          -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
+        run: ./gradlew :app:webApp:wasmJsBrowserDistribution --warning-mode all
 
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -344,13 +330,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Setup compiler JDK 21 and Gradle JDK 25
+      - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'zulu'
-          java-version: |
-            21
-            25
+          java-version: '21'
       - name: Prepare Android release credentials
         env:
           FIREBASE_ANDROID_CONFIG_BASE64: ${{ secrets.FIREBASE_ANDROID_CONFIG_BASE64 }}
@@ -364,9 +348,7 @@ jobs:
           ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: >-
-          ./gradlew :app:androidApp:assembleRelease --warning-mode all
-          -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
+        run: ./gradlew :app:androidApp:assembleRelease --warning-mode all
       - name: Prepare GitHub release asset
         run: cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Drebin451.apk
       - name: Build the share-page APK with the same key and package
@@ -375,8 +357,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          ./gradlew :app:androidApp:assembleRelease -Pdrebin451.shareInstall=true --warning-mode all \
-            -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
+          ./gradlew :app:androidApp:assembleRelease -Pdrebin451.shareInstall=true --warning-mode all
           cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Drebin451-share.apk
       - name: Publish the exact tagged APK to Drebin451 before announcing it on GitHub
         uses: Commit451/drebin451-release@6bd9c5cc88b9f2b00d9bd6e63131fbc75ce5a18f # v1.0.2
