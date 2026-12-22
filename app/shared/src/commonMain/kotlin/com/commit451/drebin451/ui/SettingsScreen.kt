@@ -117,6 +117,18 @@ internal fun SettingsScreen() {
                                     confirmSignOut = true
                                 },
                             )
+                            if (user != null) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("Delete account", color = MaterialTheme.colorScheme.error)
+                                    },
+                                    onClick = {
+                                        overflowExpanded = false
+                                        deleteAccountError = null
+                                        confirmDeleteAccount = true
+                                    },
+                                )
+                            }
                         }
                     }
                 },
@@ -172,14 +184,6 @@ internal fun SettingsScreen() {
                     },
                     modifier = Modifier.clickable { navigator.push(ApiKeysRoute) },
                 )
-                ListItem(
-                    headlineContent = { Text("App version") },
-                    supportingContent = { Text(buildInfo.versionLabel) },
-                )
-                ListItem(
-                    headlineContent = { Text("Commit") },
-                    supportingContent = { Text(buildInfo.commitHashLabel) },
-                )
                 if (updates != null) UpdateControls(updates)
                 ListItem(
                     headlineContent = { Text("Privacy Policy") },
@@ -203,18 +207,14 @@ internal fun SettingsScreen() {
                     },
                     modifier = Modifier.clickable { uriHandler.openUri(LegalLinks.TERMS_URL) },
                 )
-                user?.let {
-                    ListItem(
-                        headlineContent = {
-                            Text("Delete account", color = MaterialTheme.colorScheme.error)
-                        },
-                        supportingContent = { Text(DeleteAccountSupportingText) },
-                        modifier = Modifier.clickable {
-                            deleteAccountError = null
-                            confirmDeleteAccount = true
-                        },
-                    )
-                }
+                ListItem(
+                    headlineContent = { Text("App version") },
+                    supportingContent = { Text(buildInfo.versionLabel) },
+                )
+                ListItem(
+                    headlineContent = { Text("Commit") },
+                    supportingContent = { Text(buildInfo.commitHashLabel) },
+                )
             }
         }
     }
@@ -334,9 +334,6 @@ private fun UpdateControls(updates: SelfUpdateSettings) {
 }
 
 internal fun com.commit451.drebin451.model.User.accountSummary(): String = email
-
-internal const val DeleteAccountSupportingText =
-    "Permanently delete your apps, uploads, API keys, and account"
 
 internal fun deleteAccountConfirmationText(email: String): String {
     val account = email.trim().takeIf { it.isNotBlank() }?.let { "\"$it\"" } ?: "this account"
