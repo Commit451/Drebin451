@@ -30,6 +30,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -163,7 +164,7 @@ fun PricingScreen() {
     val vm: PricingViewModel = viewModel { PricingViewModel() }
     val state by vm.state.collectAsStateWithLifecycle()
     val proPrice = state.proPrice?.let(::formatBillingPrice) ?: if (state.loading) {
-        "Loading price…"
+        null
     } else {
         "Price unavailable"
     }
@@ -180,6 +181,7 @@ fun PricingScreen() {
         PricingPlans(
             compact = compact,
             proPrice = proPrice,
+            proPriceLoading = state.loading,
             onSignUp = { navigator.push(LoginRoute(startOnSignUp = true)) },
         )
         Spacer(Modifier.height(28.dp))
@@ -646,7 +648,8 @@ private fun PricingHero() {
 @Composable
 private fun PricingPlans(
     compact: Boolean,
-    proPrice: String,
+    proPrice: String?,
+    proPriceLoading: Boolean,
     onSignUp: () -> Unit,
 ) {
     val freeFeatures = listOf(
@@ -680,7 +683,8 @@ private fun PricingPlans(
                 "For teams shipping larger APKs or keeping more history.",
                 proFeatures,
                 true,
-                onSignUp
+                onSignUp,
+                priceLoading = proPriceLoading,
             )
         }
     } else {
@@ -701,7 +705,8 @@ private fun PricingPlans(
                 proFeatures,
                 true,
                 onSignUp,
-                Modifier.weight(1f)
+                Modifier.weight(1f),
+                priceLoading = proPriceLoading,
             )
         }
     }
@@ -749,12 +754,13 @@ internal fun formatBillingPrice(price: BillingPrice): String {
 @Composable
 private fun PricingCard(
     name: String,
-    price: String,
+    price: String?,
     description: String,
     features: List<String>,
     highlighted: Boolean,
     onSignUp: () -> Unit,
     modifier: Modifier = Modifier,
+    priceLoading: Boolean = false,
 ) {
     Card(
         modifier = modifier,
@@ -776,11 +782,19 @@ private fun PricingCard(
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        price,
-                        color = if (highlighted) LandingAccent else LandingMuted,
-                        style = MaterialTheme.typography.titleLarge
-                    )
+                    if (priceLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            color = if (highlighted) LandingAccent else LandingMuted,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Text(
+                            price.orEmpty(),
+                            color = if (highlighted) LandingAccent else LandingMuted,
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                    }
                 }
                 if (highlighted) {
                     Surface(
