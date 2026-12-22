@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.CircleShape
@@ -688,7 +690,10 @@ private fun PricingPlans(
             )
         }
     } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Row(
+            modifier = Modifier.height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
             PricingCard(
                 "Free",
                 "$0",
@@ -832,7 +837,8 @@ private fun PricingCard(
             }
             Button(
                 onClick = onSignUp,
-                modifier = Modifier.fillMaxWidth(),
+                // Keep any extra height from the taller plan above the button.
+                modifier = Modifier.fillMaxSize().wrapContentHeight(Alignment.Bottom),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (highlighted) LandingAccent else LandingSurfaceAlt,
                     contentColor = if (highlighted) LandingOnAccent else LandingText,
