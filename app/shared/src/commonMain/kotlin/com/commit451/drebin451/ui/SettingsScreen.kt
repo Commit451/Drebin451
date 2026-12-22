@@ -303,9 +303,12 @@ private fun UpdateControls(updates: SelfUpdateSettings) {
     ListItem(
         headlineContent = { Text("Check for updates on startup") },
         supportingContent = { Text("Notify me when a new version of Drebin451 is available.") },
-        trailingContent = { Switch(checked = updates.automatic, onCheckedChange = null) },
+        trailingContent = {
+            Switch(checked = updates.automatic, onCheckedChange = null, enabled = updates.canToggle)
+        },
         modifier = Modifier.toggleable(
             value = updates.automatic,
+            enabled = updates.canToggle,
             role = Role.Switch,
             onValueChange = updates::setAutomaticChecks,
         ),

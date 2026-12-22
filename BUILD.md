@@ -44,8 +44,9 @@ The tag job uploads the same signed `Drebin451.apk` to Drebin451 **before** publ
 GitHub. Keep `DREBIN_API_KEY` pointed at the owner of the official share, and don't rotate
 that share ID without updating `SelfUpdate.SHARE_ID`.
 
-On Android, **Settings → Check for updates on startup** defaults to on and is saved on this
-installation, not the user account. **Check for updates** works even with startup checks off and
+On Android, **Settings → Check for updates on startup** defaults to on. Preferences DataStore
+keeps the switch, last notified version and permission prompt history in `noBackupFilesDir`,
+not the user account. **Check for updates** works even with startup checks off and
 can redisplay a dismissed update. Both check the latest published GitHub release without sending
 account credentials.
 Tapping the update notification opens the official share after sign-in. Unlike ordinary links,

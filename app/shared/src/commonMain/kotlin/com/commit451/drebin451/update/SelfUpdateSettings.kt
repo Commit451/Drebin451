@@ -6,8 +6,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.commit451.drebin451.share.SelfUpdate
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface UpdateCheckResult {
     data class Available(val update: SelfUpdate) : UpdateCheckResult
@@ -20,12 +24,14 @@ val LocalSelfUpdateSettings = staticCompositionLocalOf<SelfUpdateSettings?> { nu
 
 class SelfUpdateSettings(
     private val scope: CoroutineScope,
-    readEnabled: (default: Boolean) -> Boolean,
-    private val saveEnabled: (Boolean) -> Unit,
-    private val lastNotified: () -> String?,
+    readEnabled: suspend () -> Boolean,
+    private val saveEnabled: suspend (Boolean) -> Boolean,
+    private val lastNotified: suspend () -> String?,
     private val lookup: suspend () -> UpdateCheckResult,
 ) {
-    var automatic by mutableStateOf(readEnabled(true))
+    var automatic by mutableStateOf(false)
+        private set
+    var canToggle by mutableStateOf(false)
         private set
     var pendingUpdate by mutableStateOf<SelfUpdate?>(null)
         private set
@@ -34,17 +40,34 @@ class SelfUpdateSettings(
     var message by mutableStateOf<String?>(null)
         private set
     private var request: Job? = null
+    private var delivery: Job? = null
 
     init {
-        if (automatic) startCheck()
+        // Don't issue a request based on a default while DataStore is still reading an opt-out.
+        request = scope.launch {
+            automatic = readEnabled()
+            canToggle = true
+            if (automatic || checking) checkForUpdate()
+        }
     }
 
     fun setAutomaticChecks(enabled: Boolean) {
+        if (!canToggle || automatic == enabled) return
+        canToggle = false
         automatic = enabled
-        saveEnabled(enabled)
         if (!enabled && !checking) {
             request?.cancel()
+            delivery?.cancel()
             pendingUpdate = null
+        }
+        // Queue the write on the store mutex before a replacement Activity can read the switch.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val saved = withContext(NonCancellable) { saveEnabled(enabled) }
+            if (!saved) {
+                automatic = !enabled
+                message = "Couldn't save update settings. Try again."
+            }
+            canToggle = true
         }
     }
 
@@ -53,18 +76,18 @@ class SelfUpdateSettings(
         checking = true
         message = null
         // A manual tap can take over a startup lookup without issuing a second request.
-        if (request?.isActive != true && pendingUpdate == null) startCheck()
+        if (request?.isActive != true && pendingUpdate == null) {
+            request = scope.launch { checkForUpdate() }
+        }
     }
 
-    private fun startCheck() {
-        request = scope.launch {
-            when (val result = lookup()) {
-                is UpdateCheckResult.Available -> {
-                    if (shouldNotify(result.update)) pendingUpdate = result.update
-                }
-                UpdateCheckResult.UpToDate -> finish("You’re on the latest version of Drebin451.")
-                UpdateCheckResult.Failed -> finish("Couldn't check for updates. Try again later.")
+    private suspend fun checkForUpdate() {
+        when (val result = lookup()) {
+            is UpdateCheckResult.Available -> {
+                if (shouldNotify(result.update)) pendingUpdate = result.update
             }
+            UpdateCheckResult.UpToDate -> finish("You’re on the latest version of Drebin451.")
+            UpdateCheckResult.Failed -> finish("Couldn't check for updates. Try again later.")
         }
     }
 
@@ -72,9 +95,23 @@ class SelfUpdateSettings(
         message = null
     }
 
-    fun shouldNotify(update: SelfUpdate): Boolean = checking || update.version != lastNotified()
+    internal suspend fun shouldNotify(update: SelfUpdate): Boolean {
+        if (checking) return true
+        val last = lastNotified()
+        // A manual check can join while the history read is suspended.
+        return checking || update.version != last
+    }
 
-    fun notificationFinished(posted: Boolean) {
+    // Rotation can offer the same result again. Only the current check owns its delivery.
+    fun deliver(update: SelfUpdate, post: suspend () -> Boolean) {
+        if (pendingUpdate !== update || delivery?.isActive == true) return
+        delivery = scope.launch {
+            val posted = post()
+            if (isActive && pendingUpdate === update) notificationFinished(posted)
+        }
+    }
+
+    private fun notificationFinished(posted: Boolean) {
         val update = pendingUpdate ?: return
         pendingUpdate = null
         finish(

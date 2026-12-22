@@ -7,6 +7,7 @@ import android.os.Build
 import com.commit451.drebin451.follow.initFollows
 import com.commit451.drebin451.push.NotificationChannels
 import com.commit451.drebin451.storagewarning.initStorageLimitWarningDismissal
+import com.commit451.drebin451.update.SelfUpdatePreferences
 
 /**
  * Runs on every process start — a UI launch or a cold start for the messaging service. Wires the
@@ -15,6 +16,8 @@ import com.commit451.drebin451.storagewarning.initStorageLimitWarningDismissal
  * exists before [com.commit451.drebin451.push.AppMessagingService] posts a notification.
  */
 class Drebin451Application : Application() {
+    internal val selfUpdatePreferences by lazy { SelfUpdatePreferences(this) }
+
     override fun onCreate() {
         super.onCreate()
         initFollows(this)
