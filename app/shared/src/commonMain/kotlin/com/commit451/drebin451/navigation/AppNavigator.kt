@@ -7,6 +7,17 @@ internal class AppNavigator(
     private var backInterceptor: (() -> Boolean)? = null
     private var bypassNextBrowserBackInterceptor = false
     private val forwardStack = mutableListOf<AppRoute>()
+    private var lastPoppedRoute: AppRoute? = null
+
+    /**
+     * Returns the route just left by a pop, then clears it. Screens resuming underneath can check
+     * whether the return came from a screen that should not trigger a list refresh.
+     */
+    internal fun consumeLastPoppedRoute(): AppRoute? {
+        val route = lastPoppedRoute
+        lastPoppedRoute = null
+        return route
+    }
 
     fun pop() {
         pop(allowInterception = true)
@@ -49,6 +60,7 @@ internal class AppNavigator(
     fun replaceAll(route: AppRoute) {
         backStack.clear()
         forwardStack.clear()
+        lastPoppedRoute = null
         backStack.add(route)
         history.replaceEntry()
     }
@@ -82,7 +94,10 @@ internal class AppNavigator(
 
     private fun popBackStack() {
         if (backStack.size > 1) {
-            backStack.removeLastOrNull()?.let { forwardStack.add(it) }
+            backStack.removeLastOrNull()?.let {
+                forwardStack.add(it)
+                lastPoppedRoute = it
+            }
         }
     }
 }

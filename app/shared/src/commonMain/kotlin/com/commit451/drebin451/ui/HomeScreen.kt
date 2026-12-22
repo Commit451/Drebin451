@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -60,6 +61,7 @@ import com.commit451.drebin451.navigation.AppDetailRoute
 import com.commit451.drebin451.navigation.AppShareRoute
 import com.commit451.drebin451.navigation.DebugRoute
 import com.commit451.drebin451.navigation.LocalAppNavigator
+import com.commit451.drebin451.navigation.ReleaseDetailRoute
 import com.commit451.drebin451.navigation.SettingsRoute
 import com.commit451.drebin451.navigation.SubscriptionRoute
 import com.commit451.drebin451.push.RequestNotificationPermission
@@ -75,6 +77,9 @@ fun HomeScreen() {
     val snackbarHostState = remember { SnackbarHostState() }
     val launchPicker = rememberApkPicker { picked -> picked?.let { vm.upload(it) } }
     var selectedTab by rememberSaveable { mutableStateOf(HomeTab.Yours) }
+    // Hoisted above the loading/empty branches so swapping content never discards scroll state.
+    val yoursListState = rememberLazyListState()
+    val sharedListState = rememberLazyListState()
     var sharedAppPendingDelete by remember { mutableStateOf<App?>(null) }
     var notificationPermissionApp by remember { mutableStateOf<App?>(null) }
     var overflowExpanded by remember { mutableStateOf(false) }
@@ -86,10 +91,15 @@ fun HomeScreen() {
         }
     }
 
-    // Keep normal resume refreshes, but returning after an optimistic app delete uses the local
-    // list. Only a deletion failure requires reconciliation with the backend.
+    // Refresh after returns that can change list membership, but not when coming back from an app
+    // detail screen: that fixes the list in place (optimistic deletes + local state) and should
+    // preserve the user's scroll position instead of reloading the dashboard.
     LifecycleResumeEffect(Unit) {
-        vm.onResume()
+        val returnedFrom = navigator.consumeLastPoppedRoute()
+        val changesList = returnedFrom !is AppDetailRoute &&
+                returnedFrom !is ReleaseDetailRoute &&
+                returnedFrom !is AppShareRoute
+        vm.onResume(refreshLists = changesList)
         onPauseOrDispose { }
     }
 
@@ -178,6 +188,8 @@ fun HomeScreen() {
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val horizontalMargin = ContentLayout.horizontalMargin(maxWidth)
             val visibleApps = if (selectedTab == HomeTab.Yours) state.apps else state.sharedApps
+            val visibleListState =
+                if (selectedTab == HomeTab.Yours) yoursListState else sharedListState
             val storageWarningStatus = state.storageStatus.takeIf {
                 selectedTab == HomeTab.Yours &&
                         shouldShowStorageLimitWarning(it, dismissed = state.storageWarningDismissed)
@@ -199,6 +211,7 @@ fun HomeScreen() {
                         EmptyState(tab = selectedTab)
                     } else {
                         LazyColumn(
+                            state = visibleListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
                                 horizontal = horizontalMargin,

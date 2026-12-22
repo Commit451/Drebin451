@@ -2,10 +2,13 @@ package com.commit451.drebin451.ui
 
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
+import com.commit451.drebin451.model.PaginatedResponse
 import com.commit451.drebin451.model.PlanIds
 import com.commit451.drebin451.model.PlanLimits
 import com.commit451.drebin451.model.storageStatusFor
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -71,6 +74,33 @@ class HomeViewModelTest {
         val version = version(appId = "owner:com.example.two", createdAt = 1_000)
 
         assertFalse(isFirstUploadForNewApp(app, version))
+    }
+
+    @Test
+    fun fetchPagesPreservingCount_followsTokensUntilPreviousCountRestored() = runTest {
+        val pages = mapOf(
+            null to PaginatedResponse(listOf(app(id = "a", createdAt = 1, versionCount = 1)), "p2"),
+            "p2" to PaginatedResponse(listOf(app(id = "b", createdAt = 2, versionCount = 1)), "p3"),
+            "p3" to PaginatedResponse(listOf(app(id = "c", createdAt = 3, versionCount = 1)), null),
+        )
+
+        val result = fetchPagesPreservingCount(existingCount = 2) { token -> pages.getValue(token) }
+
+        assertEquals(listOf("a", "b"), result.items.map { it.id })
+        assertEquals("p3", result.nextPageToken)
+    }
+
+    @Test
+    fun fetchPagesPreservingCount_stopsAtFirstPageWhenItCoversLoadedItems() = runTest {
+        var calls = 0
+        val result = fetchPagesPreservingCount(existingCount = 1) { _ ->
+            calls++
+            PaginatedResponse(listOf(app(id = "a", createdAt = 1, versionCount = 1)), "p2")
+        }
+
+        assertEquals(listOf("a"), result.items.map { it.id })
+        assertEquals("p2", result.nextPageToken)
+        assertEquals(1, calls)
     }
 
     private fun app(

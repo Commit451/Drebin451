@@ -41,6 +41,19 @@ class AppNavigatorTest {
     }
 
     @Test
+    fun pop_reports_consumed_route_once() {
+        val history = RecordingNavigationHistory(requestBackResult = false)
+        val detail = AppDetailRoute(App(id = "owner:com.example.app"))
+        val backStack = mutableListOf<AppRoute>(HomeRoute, detail)
+        val navigator = AppNavigator(backStack, history)
+
+        navigator.pop()
+
+        assertEquals(detail, navigator.consumeLastPoppedRoute())
+        assertNull(navigator.consumeLastPoppedRoute())
+    }
+
+    @Test
     fun pop_falls_back_to_local_stack_when_browser_history_is_unavailable() {
         val history = RecordingNavigationHistory(requestBackResult = false)
         val backStack = mutableListOf<AppRoute>(HomeRoute, SettingsRoute)
