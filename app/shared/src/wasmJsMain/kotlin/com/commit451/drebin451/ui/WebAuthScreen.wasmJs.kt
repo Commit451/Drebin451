@@ -28,7 +28,7 @@ private external fun jsUpdateWebAuthScreen(busy: Boolean, error: String, message
 @JsFun("(dispose) => { dispose(); }")
 private external fun jsDisposeWebAuthScreen(dispose: JsAny)
 
-internal actual fun installWebAuthScreen(
+internal fun installWebAuthScreen(
     startOnSignUp: Boolean,
     onEmailSubmit: () -> Unit,
     onForgotPassword: () -> Unit,
@@ -43,13 +43,13 @@ internal actual fun installWebAuthScreen(
     }
 }
 
-internal actual fun readWebAuthForm(): WebAuthForm =
+internal fun readWebAuthForm(): WebAuthForm =
     WebAuthForm(
         email = jsWebAuthEmail().toString(),
         password = jsWebAuthPassword().toString(),
         register = jsWebAuthRegister(),
     )
 
-internal actual fun updateWebAuthScreen(busy: Boolean, error: String, message: String) {
+internal fun updateWebAuthScreen(busy: Boolean, error: String, message: String) {
     jsUpdateWebAuthScreen(busy, error, message)
 }

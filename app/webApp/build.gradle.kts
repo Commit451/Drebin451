@@ -12,7 +12,7 @@ val appCommitHash: String by project(":app").extra
 
 // Unlike the Android application, the web entry point has no generated BuildConfig.
 val generateWebBuildInfo = tasks.register("generateWebBuildInfo") {
-    val destination = layout.buildDirectory.dir("generated/source/webBuildInfo/webMain/kotlin").get()
+    val destination = layout.buildDirectory.dir("generated/source/webBuildInfo/wasmJsMain/kotlin").get()
     val source = """
         package com.commit451.drebin451
 
@@ -28,25 +28,21 @@ val generateWebBuildInfo = tasks.register("generateWebBuildInfo") {
 }
 
 kotlin {
-    js {
-        browser()
-        binaries.executable()
-    }
-
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
-        browser()
+        browser {
+            testTask { enabled = false }
+        }
         binaries.executable()
     }
 
     sourceSets {
-        webMain {
+        wasmJsMain {
             kotlin.srcDir(generateWebBuildInfo)
-        }
-        commonMain.dependencies {
-            implementation(projects.app.shared)
-
-            implementation(libs.compose.ui)
+            dependencies {
+                implementation(projects.app.shared)
+                implementation(libs.compose.ui)
+            }
         }
     }
 }

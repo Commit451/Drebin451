@@ -3,7 +3,7 @@
     "indexes": "firestore.indexes.json"
   },
   "hosting": {
-    "public": "app/webApp/build/dist/composeWebCompatibility/productionExecutable",
+    "public": "app/webApp/build/dist/wasmJs/productionExecutable",
     "ignore": [
       "firebase.json",
       "**/.*",

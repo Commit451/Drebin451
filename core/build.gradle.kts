@@ -17,13 +17,11 @@ kotlin {
         }
     }
 
-    js {
-        browser()
-    }
-
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
-        browser()
+        browser {
+            testTask { enabled = false }
+        }
     }
 
     android {

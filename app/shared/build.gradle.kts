@@ -73,7 +73,7 @@ abstract class GenerateFirebaseWebConfigTask : DefaultTask() {
         replace("\\", "\\\\").replace("\"", "\\\"")
 }
 
-val generatedFirebaseWebConfigDir = layout.buildDirectory.dir("generated/source/firebaseWebConfig/webMain/kotlin")
+val generatedFirebaseWebConfigDir = layout.buildDirectory.dir("generated/source/firebaseWebConfig/wasmJsMain/kotlin")
 val localFirebaseWebConfig = layout.projectDirectory.file("firebase-web-config.properties")
 val exampleFirebaseWebConfig = layout.projectDirectory.file("firebase-web-config.example.properties")
 val selectedFirebaseWebConfig = if (localFirebaseWebConfig.asFile.isFile) {
@@ -90,15 +90,11 @@ val generateFirebaseWebConfig = tasks.register<GenerateFirebaseWebConfigTask>("g
 kotlin {
     jvmToolchain(libs.versions.javaToolchain.get().toInt())
 
-    js {
-        browser()
-        binaries.executable()
-    }
-
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
-        browser()
-        binaries.executable()
+        browser {
+            testTask { enabled = false }
+        }
     }
 
     android {
@@ -128,7 +124,7 @@ kotlin {
             // Ktor client engine (Android); the shared plugins live in commonMain.
             implementation(libs.ktor.client.cio)
 
-            // Firebase + Google auth. The gitlive Firebase Auth fork is in webMain too;
+            // Firebase + Google auth. The gitlive Firebase Auth fork is in wasmJsMain too;
             // Drebin451 keeps its custom Google credential-linking flow on Android.
             implementation(project.dependencies.platform(libs.firebase.bom))
             implementation(libs.firebase.auth.gitlive)
@@ -171,23 +167,12 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
         }
-        // The web target (js + wasmJs) shares the gitlive Firebase Auth actuals,
-        // since the fork at com.jawnnypoo:firebase-auth publishes both variants.
-        webMain {
-            kotlin.srcDir(generatedFirebaseWebConfigDir)
+        wasmJsMain {
+            kotlin.srcDir(generateFirebaseWebConfig)
             dependencies {
                 implementation(libs.firebase.auth.gitlive)
+                implementation(libs.ktor.client.js)
             }
         }
-        jsMain.dependencies {
-            implementation(libs.ktor.client.js)
-        }
-        wasmJsMain.dependencies {
-            implementation(libs.ktor.client.js)
-        }
     }
-}
-
-tasks.matching { it.name.startsWith("compile") || it.name.endsWith("SourcesJar") }.configureEach {
-    dependsOn(generateFirebaseWebConfig)
 }

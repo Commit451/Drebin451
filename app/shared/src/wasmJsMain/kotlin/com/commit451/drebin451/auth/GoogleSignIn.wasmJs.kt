@@ -26,7 +26,7 @@ private external fun linkWithPopup(user: User, provider: AuthProvider): Promise<
  * from the auth form is used to sign in that account and link the Google provider to the same
  * Firebase user.
  */
-internal actual suspend fun firebaseSignInWithGooglePopup(existingEmail: String, existingPassword: String) {
+internal suspend fun firebaseSignInWithGooglePopup(existingEmail: String, existingPassword: String) {
     val provider = googleProvider()
     try {
         val result = signInWithPopup(Firebase.auth.js, provider).await()
