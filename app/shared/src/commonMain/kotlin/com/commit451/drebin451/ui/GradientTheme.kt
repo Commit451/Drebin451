@@ -1,9 +1,13 @@
 package com.commit451.drebin451.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -17,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -128,8 +133,12 @@ internal fun DrebinGradientCard(
     val cardElevation =
         CardDefaults.cardElevation(defaultElevation = if (colors.dark) 8.dp else 6.dp)
     if (onLongClick != null) {
+        // Draw feedback inside the rounded surface without clipping the card's shadow.
+        val interactions = remember { MutableInteractionSource() }
         Card(
             modifier = modifier.combinedClickable(
+                interactionSource = interactions,
+                indication = null,
                 enabled = enabled,
                 onClick = onClick ?: {},
                 onLongClickLabel = onLongClickLabel,
@@ -138,8 +147,12 @@ internal fun DrebinGradientCard(
             shape = DrebinGradientCardShape,
             colors = cardColors,
             elevation = cardElevation,
-            content = content,
-        )
+        ) {
+            Column(
+                modifier = Modifier.indication(interactions, LocalIndication.current),
+                content = content,
+            )
+        }
     } else if (onClick == null) {
         Card(
             modifier = modifier,
