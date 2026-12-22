@@ -105,9 +105,8 @@ internal class HomeAppDeletionObserver(
     fun onResume(refreshOnResume: Boolean = true) {
         val deletions = coordinator.state.value.forCurrentUser()
         val reconciledFailure = apply(deletions)
-        // Normal returns (uploads, sharing, settings) still refresh. Returning after an optimistic
-        // delete must not refetch the lists, whether the request is pending or already succeeded.
-        // Returns from screens that do not change list membership also skip the refetch.
+        // Always reconcile deletes, even when the returning screen reports its own mutations.
+        // An optimistic delete must not trigger another fetch while pending or after success.
         if (refreshOnResume && !reconciledFailure && lastResumedRevision == deletions.revision &&
             deletions.entries.values.none { it.pending }) {
             refreshLists()

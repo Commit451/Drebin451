@@ -6,9 +6,13 @@ import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.share.PendingDeepLink
 import com.commit451.drebin451.share.ShareInstall
 import com.commit451.drebin451.share.ShareTarget
+import com.commit451.drebin451.ui.AppListEvents
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,6 +58,22 @@ class ShareNavigationTest {
         assertEquals(app, route.app)
         assertEquals(release.versionId, route.version.id)
         assertEquals(app.id, route.version.appId)
+    }
+
+    @Test
+    fun homeIsNotifiedWhenAddingTheAppSucceedsEvenIfTheReleaseIsGone() = runTest {
+        var changes = 0
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            AppListEvents.changes.collect { changes++ }
+        }
+        PendingDeepLink.set(ShareTarget.Release(app.shareId, "gone"))
+        val failure = resolvePendingLink(
+            HomeRoute, true, { error("Unexpected navigation") }, { app },
+            appVersion = { _, _ -> throw HttpException(HttpStatusCode.NotFound) },
+        )
+        yield()
+        assertEquals(LinkFailure.Unavailable, failure)
+        assertEquals(1, changes)
     }
 
     @Test

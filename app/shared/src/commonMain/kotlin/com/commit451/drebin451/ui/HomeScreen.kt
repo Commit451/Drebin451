@@ -91,15 +91,13 @@ fun HomeScreen() {
         }
     }
 
-    // Refresh after returns that can change list membership, but not when coming back from an app
-    // detail screen: that fixes the list in place (optimistic deletes + local state) and should
-    // preserve the user's scroll position instead of reloading the dashboard.
+    // Detail and Share report successful changes directly. Going Back alone needs no refetch.
     LifecycleResumeEffect(Unit) {
         val returnedFrom = navigator.consumeLastPoppedRoute()
-        val changesList = returnedFrom !is AppDetailRoute &&
+        val refreshOnResume = returnedFrom !is AppDetailRoute &&
                 returnedFrom !is ReleaseDetailRoute &&
                 returnedFrom !is AppShareRoute
-        vm.onResume(refreshLists = changesList)
+        vm.onResume(refreshLists = refreshOnResume)
         onPauseOrDispose { }
     }
 

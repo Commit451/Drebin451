@@ -41,11 +41,7 @@ class HomeViewModel : ViewModel() {
                 silentRefresh()
             }
         }
-        viewModelScope.launch {
-            AppListEvents.sharedAppAdded.collect {
-                silentRefresh()
-            }
-        }
+        viewModelScope.launch { observeAppListChanges(_state, ::silentRefresh) }
     }
 
     private fun refreshCurrentUser() {

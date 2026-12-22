@@ -218,6 +218,19 @@ class AppDeletionCoordinatorTest {
     }
 
     @Test
+    fun readOnlyReturn_skipsJustOneRefreshWithoutNeedingADeletion() = runTest {
+        val fixture = Fixture(backgroundScope)
+        val original = fixture.home.value
+
+        fixture.observer.onResume(refreshOnResume = false)
+        assertEquals(0, fixture.listRefreshes)
+        assertEquals(original, fixture.home.value)
+
+        fixture.observer.onResume()
+        assertEquals(1, fixture.listRefreshes)
+    }
+
+    @Test
     fun skippedResumeRefresh_appliesDeletionsAndLeavesListsAlone() = runTest {
         val fixture = Fixture(backgroundScope)
         fixture.coordinator.delete(app)

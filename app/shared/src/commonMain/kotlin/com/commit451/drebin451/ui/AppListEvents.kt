@@ -1,14 +1,45 @@
 package com.commit451.drebin451.ui
 
+import com.commit451.drebin451.model.App
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.update
 
-/** Signals for list membership changes made outside Home's own actions. */
+/** Confirmed changes made outside Home. A newly created Home always loads its own snapshot. */
 internal object AppListEvents {
-    private val _sharedAppAdded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val sharedAppAdded = _sharedAppAdded.asSharedFlow()
+    sealed interface Change
+    data object Refresh : Change
+    data class SharedAppRemoved(val appId: String) : Change
+    data class ShareLinkChanged(val appId: String, val shareId: String) : Change
 
-    fun notifySharedAppAdded() {
-        _sharedAppAdded.tryEmit(Unit)
+    private val _changes = MutableSharedFlow<Change>(extraBufferCapacity = 1)
+    val changes = _changes.asSharedFlow()
+
+    suspend fun notifyChanged() = _changes.emit(Refresh)
+    suspend fun notifySharedAppRemoved(appId: String) = _changes.emit(SharedAppRemoved(appId))
+    suspend fun notifyShareLinkChanged(app: App) = _changes.emit(ShareLinkChanged(app.id, app.shareId))
+}
+
+internal suspend fun observeAppListChanges(
+    home: MutableStateFlow<HomeState>,
+    refreshLists: () -> Unit,
+) {
+    AppListEvents.changes.collect { change ->
+        // Don't let a slow or failed refresh leave a removed app or a revoked URL tappable.
+        home.update { state ->
+            when (change) {
+                AppListEvents.Refresh -> state
+                is AppListEvents.SharedAppRemoved -> state.copy(
+                    sharedApps = state.sharedApps.filterNot { it.id == change.appId },
+                )
+                is AppListEvents.ShareLinkChanged -> state.copy(
+                    apps = state.apps.map { app ->
+                        if (app.id == change.appId) app.copy(shareId = change.shareId) else app
+                    },
+                )
+            }
+        }
+        refreshLists()
     }
 }

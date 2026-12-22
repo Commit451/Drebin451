@@ -20,6 +20,7 @@ class AppShareViewModel(initialApp: App) : ViewModel() {
             _state.update { it.copy(refreshingShareId = true) }
             try {
                 val updated = Api.refreshAppShareId(_state.value.app.id)
+                AppListEvents.notifyShareLinkChanged(updated)
                 _state.update {
                     it.copy(
                         app = updated,
