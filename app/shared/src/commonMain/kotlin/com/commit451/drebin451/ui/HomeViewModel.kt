@@ -41,6 +41,7 @@ class HomeViewModel : ViewModel() {
                 silentRefresh()
             }
         }
+        viewModelScope.launch { observeAppListChanges(_state, ::silentRefresh) }
     }
 
     private fun refreshCurrentUser() {
@@ -172,8 +173,15 @@ class HomeViewModel : ViewModel() {
             if (generation != appListRefreshGeneration) return@launch
             try {
                 fetchCurrentUser()
-                val yours = Api.apps()
-                val shared = Api.sharedApps()
+                val current = _state.value
+                // Keep already-loaded pages so a background refresh cannot shrink the list and
+                // throw away the user's scroll position.
+                val yours = fetchPagesPreservingCount(current.apps.size) { token ->
+                    Api.apps(pageToken = token)
+                }
+                val shared = fetchPagesPreservingCount(current.sharedApps.size) { token ->
+                    Api.sharedApps(pageToken = token)
+                }
                 if (generation != appListRefreshGeneration) return@launch
                 _state.update {
                     it.copy(
@@ -196,7 +204,8 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    fun onResume() = appDeletionObserver.onResume()
+    fun onResume(refreshLists: Boolean = true) =
+        appDeletionObserver.onResume(refreshOnResume = refreshLists)
 
     fun loadMore(tab: HomeTab) {
         val current = _state.value
@@ -365,3 +374,28 @@ internal fun isFirstUploadForNewApp(app: App, version: AppVersion): Boolean =
     app.id == version.appId &&
             app.versionCount == 1 &&
             app.createdAt == version.createdAt
+
+/**
+ * Fetches the first page, then follows next-page tokens until at least [existingCount] items are
+ * loaded again. Background refreshes use this so pagination state (and therefore scroll position)
+ * isn't lost just because more than one page had been loaded.
+ */
+internal suspend fun fetchPagesPreservingCount(
+    existingCount: Int,
+    fetchPage: suspend (String?) -> PaginatedResponse<App>,
+): PaginatedResponse<App> {
+    val firstPage = fetchPage(null)
+    var nextPageToken = firstPage.nextPageToken
+    if (nextPageToken == null || firstPage.items.size >= existingCount) {
+        return firstPage
+    }
+    val items = firstPage.items.toMutableList()
+    while (nextPageToken != null && items.size < existingCount) {
+        val page = fetchPage(nextPageToken)
+        val newItems = page.items.filterNot { new -> items.any { it.id == new.id } }
+        items += newItems
+        if (page.nextPageToken == nextPageToken && newItems.isEmpty()) break
+        nextPageToken = page.nextPageToken
+    }
+    return PaginatedResponse(items = items, nextPageToken = nextPageToken)
+}

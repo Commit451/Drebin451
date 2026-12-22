@@ -31,6 +31,7 @@ import com.commit451.drebin451.ui.AboutScreen
 import com.commit451.drebin451.ui.ApiKeysScreen
 import com.commit451.drebin451.ui.AppDetailScreen
 import com.commit451.drebin451.ui.AppIconTheme
+import com.commit451.drebin451.ui.AppListEvents
 import com.commit451.drebin451.ui.AppShareScreen
 import com.commit451.drebin451.ui.DebugScreen
 import com.commit451.drebin451.ui.DrebinAlertDialog
@@ -162,12 +163,16 @@ internal suspend fun resolvePendingLink(
 ): LinkFailure? {
     if (!canHandlePendingDeepLink(currentRoute, signedIn)) return null
     val target = PendingDeepLink.targetForResolution() ?: return null
+    // The Shared entry is committed even if the subsequent release lookup fails.
+    suspend fun openShare(shareId: String): App =
+        addSharedApp(shareId).also { AppListEvents.notifyChanged() }
+
     val destination = try {
         when (target) {
-            is SelfUpdate -> AppDetailRoute(addSharedApp(SelfUpdate.SHARE_ID), target)
-            is ShareTarget.App -> AppDetailRoute(addSharedApp(target.shareId))
+            is SelfUpdate -> AppDetailRoute(openShare(SelfUpdate.SHARE_ID), target)
+            is ShareTarget.App -> AppDetailRoute(openShare(target.shareId))
             is ShareTarget.Release -> {
-                val app = addSharedApp(target.shareId)
+                val app = openShare(target.shareId)
                 ReleaseDetailRoute(app, appVersion(app.id, target.versionId))
             }
             is AppVersionDeepLinkTarget -> {

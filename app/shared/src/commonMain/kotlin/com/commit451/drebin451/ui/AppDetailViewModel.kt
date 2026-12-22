@@ -187,6 +187,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
             _state.update { it.copy(uploading = true, storageLimitUploadDialogMessage = null) }
             try {
                 val version = Api.uploadApp(picked)
+                AppListEvents.notifyChanged()
                 val label = version.versionName.ifBlank { picked.fileName }
                 _state.update { it.copy(uploading = false, message = "Uploaded $label") }
                 load()
@@ -212,6 +213,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
         viewModelScope.launch {
             try {
                 Api.deleteVersion(version.appId, version.id)
+                AppListEvents.notifyChanged()
                 val label = version.versionName.ifBlank { version.fileName }
                 _state.update { s ->
                     s.copy(
@@ -328,6 +330,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
         viewModelScope.launch {
             try {
                 Api.deleteSharedApp(appId)
+                AppListEvents.notifySharedAppRemoved(appId)
                 _state.update { it.copy(deleted = true) }
             } catch (t: Throwable) {
                 _state.update { it.copy(message = t.message ?: "Couldn't delete the shared app") }
