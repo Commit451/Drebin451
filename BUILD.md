@@ -35,6 +35,33 @@ Then build:
 Without signing credentials, release compilation remains available but the release artifact is not
 production-signed.
 
+### Shared-link installs
+
+`/app/{shareId}` (including `/releases/{versionId}`) previews only the label and launcher
+icon. Access and downloads still require sign-in. The landing page's download is
+`Drebin451-share.apk`, built with `-Pdrebin451.shareInstall=true`. This is the same Android
+package, version and signing key as `Drebin451.apk`; only the first-launch browser check differs.
+Tagged releases build both. **Publish the first tag with both assets before rolling out the new
+landing page.** A push to `main` deploys the server and site, not GitHub release assets.
+The web deploy checks the latest release before publishing; if it stops at that check,
+publish both assets and rerun the web job.
+
+On Android, tapping Download saves the path in the current browser. It is valid for 30 minutes;
+the browser clears it on use or the first visit after expiry. The app retains a received path
+privately for up to 24 hours while awaiting sign-in and discards it after use or on sign-out.
+On first launch the share build uses the default browser's HTTPS Auth Tab to return the path
+once, via a fragment. The browser must have the original storage and verify the installed
+signing key against `drebin451.com/.well-known/assetlinks.json`. No clipboard access, device
+matching, credentials or share IDs in the APK. If storage, verification or Auth Tabs are
+unavailable, return to the page and use **Open in Drebin451**, or reopen the original link.
+
+For a device check, start with a clean install on a test phone and use the default Android
+browser in a non-private tab. Open a valid share signed out, check the displayed name/icon,
+download, install and launch from the installer (without re-tapping the link). Sign in and
+verify the matching detail opens once, Back shows Home, and relaunch does not reopen it.
+Repeat with a release URL, a revoked link, and a cancelled browser tab. Local unsigned or
+debug-signed builds cannot validate the production callback without a matching association.
+
 ### Local web configuration
 
 Copy the safe template and replace its placeholders with your Firebase web app settings:

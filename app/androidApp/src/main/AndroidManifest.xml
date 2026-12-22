@@ -8,6 +8,12 @@
          still confirms each install, and grants this app the "install unknown apps" permission. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
     <application
         android:name=".Drebin451Application"
         android:allowBackup="false"

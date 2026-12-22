@@ -1,5 +1,6 @@
 package com.commit451.drebin451
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
@@ -8,12 +9,31 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.browser.auth.AuthTabIntent
+import androidx.browser.customtabs.CustomTabsClient
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import com.commit451.drebin451.auth.initializeAuth
 import com.commit451.drebin451.push.PushData
 import com.commit451.drebin451.share.DeepLink
+import com.commit451.drebin451.share.InstallHandoff
 import com.commit451.drebin451.share.PendingDeepLink
+import com.commit451.drebin451.share.ShareInstall
+import com.commit451.drebin451.share.ShareLinks
 
 class MainActivity : ComponentActivity() {
+    private val installHandoff by lazy {
+        val prefs = applicationContext.getSharedPreferences("share-install", MODE_PRIVATE)
+        InstallHandoff(
+            read = { prefs.getString("state", null) },
+            write = { state -> prefs.edit { putString("state", state) } },
+        )
+    }
+    private val installTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
+        val callback = if (result.resultCode == AuthTabIntent.RESULT_OK) result.resultUri else null
+        installHandoff.receive(callback?.toString())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The app is always dark-themed (see App.kt), so force light system-bar icons regardless of
         // the device's light/dark setting. The default enableEdgeToEdge() uses SystemBarStyle.auto,
@@ -35,10 +55,34 @@ class MainActivity : ComponentActivity() {
         initializeAuth(getString(R.string.default_web_client_id))
         if (captureDeepLink(intent)) {
             clearDeepLinkIntent()
+        } else {
+            val shareLaunch = BuildConfig.SHARE_INSTALL && intent.action == Intent.ACTION_MAIN
+            if (installHandoff.begin(eligible = shareLaunch)) checkInstallShare()
         }
 
         setContent {
             App()
+        }
+    }
+
+    private fun checkInstallShare() {
+        // Use only the default browser's verified HTTPS callback. Unsupported browsers, cancelled
+        // tabs and disabled storage leave the normal login and explicit App Link available.
+        try {
+            val provider = CustomTabsClient.getPackageName(this, null)
+            if (provider == null || !CustomTabsClient.isAuthTabSupported(this, provider)) {
+                installHandoff.cancel()
+                return
+            }
+            val tab = AuthTabIntent.Builder().build()
+            tab.intent.setPackage(provider)
+            tab.launch(
+                installTab, ShareInstall.START_URL.toUri(), ShareLinks.HOST_NAME, ShareInstall.RETURN_PATH,
+            )
+        } catch (_: ActivityNotFoundException) {
+            installHandoff.cancel()
+        } catch (_: SecurityException) {
+            installHandoff.cancel()
         }
     }
 
@@ -68,6 +112,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         val target = DeepLink.parse(link) ?: return false
+        installHandoff.cancel()
         PendingDeepLink.set(target)
         return true
     }

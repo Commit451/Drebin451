@@ -2,6 +2,7 @@ package com.commit451.drebin451.navigation
 
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
+import com.commit451.drebin451.share.ShareTarget
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -180,6 +181,7 @@ class AppNavigatorTest {
         assertFalse(canHandlePendingDeepLink(currentRoute = null, isSignedIn = true))
         assertFalse(canHandlePendingDeepLink(currentRoute = SplashRoute, isSignedIn = true))
         assertFalse(canHandlePendingDeepLink(currentRoute = LoginRoute(), isSignedIn = true))
+        assertFalse(canHandlePendingDeepLink(ShareLandingRoute(ShareTarget.App("abc")), true))
         assertFalse(canHandlePendingDeepLink(currentRoute = HomeRoute, isSignedIn = false))
         assertTrue(canHandlePendingDeepLink(currentRoute = HomeRoute, isSignedIn = true))
         assertTrue(

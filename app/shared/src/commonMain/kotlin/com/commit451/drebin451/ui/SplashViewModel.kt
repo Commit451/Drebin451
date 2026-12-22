@@ -10,28 +10,27 @@ import com.commit451.drebin451.model.Config
 import com.commit451.drebin451.navigation.AboutRoute
 import com.commit451.drebin451.navigation.AppRoute
 import com.commit451.drebin451.navigation.LoginRoute
+import com.commit451.drebin451.navigation.ShareLandingRoute
 import com.commit451.drebin451.navigation.requestedPublicLandingRoute
+import com.commit451.drebin451.share.DeepLinkTarget
 import com.commit451.drebin451.share.PendingDeepLink
+import com.commit451.drebin451.share.ShareTarget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * Where a signed-out launch should land. Someone arriving through a shared app link (web or an
- * Android App Link) is sent straight to login: the pending link is resolved by
- * [com.commit451.drebin451.navigation.AppNavHost] once auth settles, so the public marketing
- * landing page would only hide that intent and strand them on Home after signing in.
- */
+/** Web previews only public shares. Native links and private notifications go straight to auth. */
 internal fun loggedOutRoute(
-    hasPendingDeepLink: Boolean,
+    pending: DeepLinkTarget?,
     showAbout: Boolean,
     publicLandingRoute: AppRoute?,
 ): AppRoute = when {
-    hasPendingDeepLink -> LoginRoute()
-    showAbout -> publicLandingRoute ?: AboutRoute
-    else -> LoginRoute()
+    !showAbout -> LoginRoute()
+    pending is ShareTarget -> ShareLandingRoute(pending)
+    pending != null -> LoginRoute()
+    else -> publicLandingRoute ?: AboutRoute
 }
 
 /**
@@ -84,12 +83,11 @@ internal class SplashViewModel : ViewModel() {
             // sends returning users to the public landing page even though their session is valid.
             if (!hasRestoredSignedInUser()) {
                 val showAbout = shouldShowLoggedOutAboutPage()
-                val hasPendingDeepLink = PendingDeepLink.target.value != null
                 _state.update {
                     it.copy(
                         isLoading = false,
                         loggedOutRoute = loggedOutRoute(
-                            hasPendingDeepLink = hasPendingDeepLink,
+                            pending = PendingDeepLink.target.value,
                             showAbout = showAbout,
                             publicLandingRoute = requestedPublicLandingRoute(),
                         ),
