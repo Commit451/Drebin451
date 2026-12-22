@@ -8,13 +8,30 @@ import com.commit451.drebin451.auth.hasRestoredSignedInUser
 import com.commit451.drebin451.auth.shouldShowLoggedOutAboutPage
 import com.commit451.drebin451.model.Config
 import com.commit451.drebin451.navigation.AboutRoute
+import com.commit451.drebin451.navigation.AppRoute
 import com.commit451.drebin451.navigation.LoginRoute
+import com.commit451.drebin451.navigation.ShareLandingRoute
 import com.commit451.drebin451.navigation.requestedPublicLandingRoute
+import com.commit451.drebin451.share.DeepLinkTarget
+import com.commit451.drebin451.share.PendingDeepLink
+import com.commit451.drebin451.share.ShareTarget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** Web previews only public shares. Native links and private notifications go straight to auth. */
+internal fun loggedOutRoute(
+    pending: DeepLinkTarget?,
+    showAbout: Boolean,
+    publicLandingRoute: AppRoute?,
+): AppRoute = when {
+    !showAbout -> LoginRoute()
+    pending is ShareTarget -> ShareLandingRoute(pending)
+    pending != null -> LoginRoute()
+    else -> publicLandingRoute ?: AboutRoute
+}
 
 /**
  * Drives the splash screen: fetch the app [Config], then resolve auth. The result is exposed as
@@ -69,11 +86,11 @@ internal class SplashViewModel : ViewModel() {
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        loggedOutRoute = if (showAbout) {
-                            requestedPublicLandingRoute() ?: AboutRoute
-                        } else {
-                            LoginRoute()
-                        },
+                        loggedOutRoute = loggedOutRoute(
+                            pending = PendingDeepLink.target.value,
+                            showAbout = showAbout,
+                            publicLandingRoute = requestedPublicLandingRoute(),
+                        ),
                     )
                 }
                 return@launch

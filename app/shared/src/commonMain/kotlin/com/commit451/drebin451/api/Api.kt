@@ -8,6 +8,7 @@ import com.commit451.drebin451.file.uploadPickedApk
 import com.commit451.drebin451.model.ApiKey
 import com.commit451.drebin451.model.ApiKeyCreated
 import com.commit451.drebin451.model.App
+import com.commit451.drebin451.model.AppSharePreview
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.BatchDeleteVersionsRequest
 import com.commit451.drebin451.model.BatchDeleteVersionsResponse
@@ -239,6 +240,12 @@ object Api {
                 socketTimeoutMillis = APK_DOWNLOAD_SOCKET_TIMEOUT_MILLIS
             }
         }.bodyOrThrow()
+
+    /** Safe before sign-in; never creates a Shared row. */
+    suspend fun sharePreview(shareId: String): AppSharePreview =
+        client.get("$baseUrl/app-shares/$shareId").bodyOrThrow()
+
+    fun shareIconUrl(shareId: String): String = "$baseUrl/app-shares/$shareId/icon"
 
     /**
      * Opens a public app share URL: adds the app to the caller's Shared collection (unless the

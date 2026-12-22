@@ -38,6 +38,7 @@
     <link href="/apple-touch-icon.png" rel="apple-touch-icon">
     <link href="/manifest.json" rel="manifest">
 
+    <script src="/share-install.js"></script>
     <script>
         // Keeps Compose Navigation's in-memory stack in sync with the browser Back button.
         // Kotlin/JS and Kotlin/Wasm both call these globals from their platform actuals.
@@ -153,8 +154,12 @@
                 registerMode = Boolean(nextRegisterMode);
                 el.screen.dataset.mode = registerMode ? 'signup' : 'signin';
                 el.title.textContent = registerMode ? 'Create your account' : 'Sign in';
-                el.copy.textContent = registerMode
-                    ? 'Upload and share Android releases from your own private app shelf.'
+                const shared = window.location.pathname.startsWith('/app/');
+                const back = el.screen.querySelector('.auth-back');
+                back.href = shared ? window.location.pathname : '/';
+                back.setAttribute('aria-label', shared ? 'Back to the shared app' : 'Back to the Drebin451 home page');
+                el.copy.textContent = shared
+                    ? 'Continue to the app shared with you.'
                     : 'Upload and share Android releases from your own private app shelf.';
                 el.password.autocomplete = registerMode ? 'new-password' : 'current-password';
                 el.submit.textContent = registerMode ? 'Create Account' : 'Sign In';

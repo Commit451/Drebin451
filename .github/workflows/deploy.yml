@@ -43,6 +43,8 @@ jobs:
           java-version: |
             21
             25
+      - name: Check the share-install browser handoff
+        run: node --test scripts/test-share-install.mjs
       - name: Scan tracked files for secrets
         run: scripts/check-secrets.sh
       - name: Build, test, lint and package without production credentials
@@ -297,6 +299,17 @@ jobs:
             21
             25
 
+      - name: Check that the landing page can download the shared-install APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ready=$(gh release view --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq 'any(.assets[]; .name == "Drebin451-share.apk" and .state == "uploaded" and .size > 0)')
+          if [[ "$ready" != true ]]; then
+            echo "::error::Publish a release containing Drebin451-share.apk, then rerun the web deployment."
+            exit 1
+          fi
+
       - name: Prepare GCP deploy and web Firebase configuration
         env:
           GCP_DEPLOY_SERVICE_ACCOUNT_JSON_BASE64: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_JSON_BASE64 }}
@@ -355,9 +368,20 @@ jobs:
           -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
       - name: Prepare GitHub release asset
         run: cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Drebin451.apk
+      - name: Build the share-page APK with the same key and package
+        env:
+          ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:androidApp:assembleRelease -Pdrebin451.shareInstall=true --warning-mode all \
+            -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME"
+          cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Drebin451-share.apk
       - name: Create GitHub release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
-          files: Drebin451.apk
+          files: |
+            Drebin451.apk
+            Drebin451-share.apk
           fail_on_unmatched_files: true
           generate_release_notes: true

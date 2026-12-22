@@ -101,6 +101,15 @@ class DeepLinkTest {
     }
 
     @Test
+    fun share_segments_cannot_change_the_request_path_or_android_intent() {
+        for (bad in listOf("..", "%2e%2e", "a%2fb", "owner:app", "a;end", "a b", "x".repeat(129))) {
+            assertNull(DeepLink.parsePath("/app/$bad"))
+            assertNull(DeepLink.parsePath("/app/good/releases/$bad"))
+        }
+        assertNull(DeepLink.parsePath("/app//abc"))
+    }
+
+    @Test
     fun parsePath_rejects_non_app_root_blank_and_extra_segments() {
         assertNull(DeepLink.parsePath("/settings/abc"))
         assertNull(DeepLink.parsePath("/app/"))

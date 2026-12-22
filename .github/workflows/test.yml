@@ -26,6 +26,8 @@ jobs:
           java-version: |
             21
             25
+      - name: Check the share-install browser handoff
+        run: node --test scripts/test-share-install.mjs
       - name: Scan tracked files for secrets
         run: scripts/check-secrets.sh
       - name: Build, test, lint and package without production credentials

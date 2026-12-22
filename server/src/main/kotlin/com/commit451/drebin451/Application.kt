@@ -13,6 +13,8 @@ import com.commit451.drebin451.firebase.requireUploader
 import com.commit451.drebin451.firebase.requireUser
 import com.commit451.drebin451.model.ApiKey
 import com.commit451.drebin451.model.ApiKeyCreated
+import com.commit451.drebin451.model.App
+import com.commit451.drebin451.model.AppSharePreview
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.BatchDeleteVersionsRequest
 import com.commit451.drebin451.model.BatchDeleteVersionsResponse
@@ -23,6 +25,7 @@ import com.commit451.drebin451.model.PlanIds
 import com.commit451.drebin451.model.PlanLimits
 import com.commit451.drebin451.model.VersionNote
 import com.commit451.drebin451.model.storageStatus
+import com.commit451.drebin451.storage.StoredObject
 import com.commit451.drebin451.stripe.StripeBilling
 import com.commit451.drebin451.stripe.StripePlanReconciliationReport
 import io.ktor.http.ContentDisposition
@@ -398,6 +401,8 @@ fun Application.module() {
                 ),
             )
         }
+
+        appSharePreviewRoutes()
 
         // Open a public app share: add the app to this user's Shared collection and return it.
         post("/$prefix/app-shares/{shareId}") {
@@ -835,6 +840,31 @@ fun Application.module() {
             call.response.header(HttpHeaders.CacheControl, "public, max-age=86400")
             call.respondBytes(blob.bytes, ContentType.parse(blob.contentType ?: "image/png"))
         }
+    }
+}
+
+/** Never use addSharedApp here: merely visiting a shared URL must not grant access. */
+internal fun Route.appSharePreviewRoutes(
+    findApp: suspend (String) -> App? = Firebasis::getAppByShareId,
+    loadIcon: suspend (String) -> StoredObject? = Firebasis::getBlob,
+) {
+    val shareIdPattern = Regex("[A-Za-z0-9_-]{24}") // Firebasis.newShareId: 18 URL-safe bytes.
+    suspend fun ApplicationCall.previewApp(): App? {
+        response.header(HttpHeaders.CacheControl, "no-store")
+        val id = parameters["shareId"]?.takeIf(shareIdPattern::matches) ?: return null
+        return findApp(id)
+    }
+
+    get("/v1/app-shares/{shareId}") {
+        val app = call.previewApp() ?: return@get call.respond(HttpStatusCode.NotFound)
+        call.respond(AppSharePreview(app.label, app.imageUrl.isNotBlank()))
+    }
+    get("/v1/app-shares/{shareId}/icon") {
+        val app = call.previewApp()?.takeIf { it.imageUrl.isNotBlank() }
+            ?: return@get call.respond(HttpStatusCode.NotFound)
+        val icon = loadIcon(Firebasis.iconStoragePath(app.ownerUserId, app.applicationId))
+            ?: return@get call.respond(HttpStatusCode.NotFound)
+        call.respondBytes(icon.bytes, ContentType.parse(icon.contentType ?: "image/png"))
     }
 }
 

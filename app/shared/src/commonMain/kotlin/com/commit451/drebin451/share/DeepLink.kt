@@ -13,6 +13,8 @@ import com.commit451.drebin451.push.PushData
  * notification is already scoped to devices that follow that app.
  */
 object DeepLink {
+    private val publicSegment = Regex("[A-Za-z0-9_-]{1,128}")
+
     fun parse(url: String?): DeepLinkTarget? {
         if (url.isNullOrBlank()) return null
         val scheme = url.substringBefore("://", missingDelimiterValue = "")
@@ -40,8 +42,8 @@ object DeepLink {
     fun parsePath(path: String?): ShareTarget? {
         if (path.isNullOrBlank()) return null
         val cleaned = path.substringBefore('?').substringBefore('#')
-        val segments = cleaned.split('/').filter { it.isNotEmpty() }
-        if (segments.firstOrNull() != "app") return null
+        val segments = cleaned.removePrefix("/").removeSuffix("/").split('/')
+        if (segments.firstOrNull() != "app" || segments.any { !publicSegment.matches(it) }) return null
         return when {
             segments.size == 2 -> ShareTarget.App(segments[1])
             segments.size == 4 && segments[2] == "releases" -> ShareTarget.Release(
