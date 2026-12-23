@@ -156,12 +156,6 @@ internal fun SettingsScreen() {
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                user?.let { signedInUser ->
-                    ListItem(
-                        headlineContent = { Text("Signed in as") },
-                        supportingContent = { Text(signedInUser.accountSummary()) },
-                    )
-                }
                 ListItem(
                     headlineContent = { Text("Plan") },
                     supportingContent = { Text(user?.planSummary() ?: "Manage subscription") },
@@ -207,6 +201,12 @@ internal fun SettingsScreen() {
                     },
                     modifier = Modifier.clickable { uriHandler.openUri(LegalLinks.TERMS_URL) },
                 )
+                user?.let { signedInUser ->
+                    ListItem(
+                        headlineContent = { Text("Signed in as") },
+                        supportingContent = { Text(signedInUser.accountSummary()) },
+                    )
+                }
                 ListItem(
                     headlineContent = { Text("App version") },
                     supportingContent = { Text(buildInfo.versionLabel) },
