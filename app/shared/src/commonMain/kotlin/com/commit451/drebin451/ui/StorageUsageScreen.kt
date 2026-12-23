@@ -116,31 +116,24 @@ internal fun StorageUsageScreen() {
                                     CounterMismatchCard(breakdown)
                                 }
                             }
-                            if (breakdown.apps.isEmpty() && breakdown.unaccountedBytes <= 0) {
+                            if (breakdown.apps.isEmpty()) {
                                 item(key = "empty") {
                                     EmptyStorage()
                                 }
                             } else {
-                                if (breakdown.apps.isNotEmpty()) {
-                                    item(key = "apps-header") {
-                                        SectionHeader("Apps")
-                                    }
-                                    items(
-                                        breakdown.apps,
-                                        key = { usage -> usage.app.id },
-                                    ) { usage ->
-                                        AppUsageCard(
-                                            usage = usage,
-                                            usedBytes = breakdown.usedBytes,
-                                            showShare = showShares,
-                                            onClick = { navigator.push(AppDetailRoute(usage.app)) },
-                                        )
-                                    }
+                                item(key = "apps-header") {
+                                    SectionHeader("Apps")
                                 }
-                                if (breakdown.unaccountedBytes > 0) {
-                                    item(key = "unaccounted") {
-                                        UnaccountedUsageCard(breakdown.unaccountedBytes)
-                                    }
+                                items(
+                                    breakdown.apps,
+                                    key = { usage -> usage.app.id },
+                                ) { usage ->
+                                    AppUsageCard(
+                                        usage = usage,
+                                        usedBytes = breakdown.usedBytes,
+                                        showShare = showShares,
+                                        onClick = { navigator.push(AppDetailRoute(usage.app)) },
+                                    )
                                 }
                             }
                         }
@@ -255,27 +248,6 @@ private fun AppUsageCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun UnaccountedUsageCard(bytes: Long) {
-    DrebinGradientCard(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Other usage", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Counted toward your quota but not tied to a current app",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(formatSize(bytes), style = MaterialTheme.typography.titleSmall)
         }
     }
 }
