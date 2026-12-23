@@ -26,13 +26,28 @@ data class AppStorageUsage(
     val app: App = App(),
     val versionCount: Int = 0,
     val bytes: Long = 0,
+    /**
+     * True when [app] is a fallback reconstructed from version rows because the parent `apps`
+     * document is missing. Its bytes still count, but there is no detail screen to open.
+     */
+    val appMissing: Boolean = false,
 )
+
+/** Sum of bytes attributed to the app rows in this breakdown. */
+fun StorageBreakdown.accountedBytes(): Long = apps.sumOf { it.bytes }
+
+/**
+ * True when the app rows hold more bytes than the server's quota counter. Percentages are
+ * meaningless in that case, so the UI hides them until the figures agree.
+ */
+fun StorageBreakdown.hasCounterMismatch(): Boolean = accountedBytes() > usedBytes
 
 /**
  * Builds the per-app storage breakdown from the user's owned apps and version rows. Versions are
- * grouped by [AppVersion.appId]; an app missing its parent document still appears with a fallback
- * [App] so bytes are never orphaned from the breakdown. Apps are ordered largest-first, then by
- * display name, and [StorageBreakdown.unaccountedBytes] captures any counter/row discrepancy.
+ * grouped by [AppVersion.appId]; an app missing its parent document still appears (with
+ * [AppStorageUsage.appMissing] set and a fallback [App]) so bytes are never orphaned from the
+ * breakdown. Apps are ordered largest-first, then by display name, and
+ * [StorageBreakdown.unaccountedBytes] captures any counter/row discrepancy.
  */
 fun storageBreakdownFor(
     ownerUserId: String,
@@ -49,16 +64,17 @@ fun storageBreakdownFor(
         .groupBy { it.appId }
         .map { (appId, rows) ->
             val first = rows.first()
-            val app = appsById[appId] ?: App(
-                id = appId,
-                applicationId = first.applicationId,
-                ownerUserId = ownerUserId,
-                label = first.applicationId,
-            )
+            val app = appsById[appId]
             AppStorageUsage(
-                app = app,
+                app = app ?: App(
+                    id = appId,
+                    applicationId = first.applicationId,
+                    ownerUserId = ownerUserId,
+                    label = first.applicationId,
+                ),
                 versionCount = rows.size,
                 bytes = rows.sumOf { it.fileSizeBytes.coerceAtLeast(0) },
+                appMissing = app == null,
             )
         }
         .sortedWith(

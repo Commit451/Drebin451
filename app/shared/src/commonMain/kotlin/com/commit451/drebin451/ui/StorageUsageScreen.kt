@@ -43,6 +43,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.commit451.drebin451.model.AppStorageUsage
 import com.commit451.drebin451.model.StorageBreakdown
+import com.commit451.drebin451.model.accountedBytes
+import com.commit451.drebin451.model.hasCounterMismatch
 import com.commit451.drebin451.navigation.AppDetailRoute
 import com.commit451.drebin451.navigation.LocalAppNavigator
 
@@ -108,6 +110,12 @@ internal fun StorageUsageScreen() {
                             item(key = "summary") {
                                 StorageSummaryCard(breakdown)
                             }
+                            val showShares = !breakdown.hasCounterMismatch()
+                            if (!showShares) {
+                                item(key = "counter-mismatch") {
+                                    CounterMismatchCard(breakdown)
+                                }
+                            }
                             if (breakdown.apps.isEmpty() && breakdown.unaccountedBytes <= 0) {
                                 item(key = "empty") {
                                     EmptyStorage()
@@ -124,6 +132,7 @@ internal fun StorageUsageScreen() {
                                         AppUsageCard(
                                             usage = usage,
                                             usedBytes = breakdown.usedBytes,
+                                            showShare = showShares,
                                             onClick = { navigator.push(AppDetailRoute(usage.app)) },
                                         )
                                     }
@@ -168,6 +177,22 @@ private fun StorageSummaryCard(breakdown: StorageBreakdown) {
 }
 
 @Composable
+private fun CounterMismatchCard(breakdown: StorageBreakdown) {
+    DrebinGradientCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Usage totals don't match", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Your apps add up to ${formatSize(breakdown.accountedBytes())}, but your account total is " +
+                    "${formatSize(breakdown.usedBytes)}. Percentages are hidden until the figures agree.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
 private fun SectionHeader(text: String) {
     Text(
         text,
@@ -181,14 +206,20 @@ private fun SectionHeader(text: String) {
 private fun AppUsageCard(
     usage: AppStorageUsage,
     usedBytes: Long,
+    showShare: Boolean,
     onClick: () -> Unit,
 ) {
     val label = usage.app.label.ifBlank { usage.app.applicationId }
-    val percent = storagePercent(usage.bytes, usedBytes)
+    val details = buildList {
+        add(versionCountLabel(usage.versionCount))
+        if (usage.appMissing) add("App record missing")
+        if (showShare) add("${storagePercent(usage.bytes, usedBytes)}% of usage")
+    }.joinToString(" • ")
     val progress = storageFraction(usage.bytes, usedBytes)
     DrebinGradientCard(
         modifier = Modifier.fillMaxWidth(),
-        onClick = onClick,
+        // Rows without a parent app document have no detail screen to open.
+        onClick = if (usage.appMissing) null else onClick,
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -206,7 +237,7 @@ private fun AppUsageCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "${versionCountLabel(usage.versionCount)} • $percent% of usage",
+                        details,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -217,11 +248,13 @@ private fun AppUsageCard(
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (showShare) {
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }

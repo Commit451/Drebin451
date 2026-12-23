@@ -62,7 +62,45 @@ class StorageBreakdownTest {
         assertEquals("owner:orphan", breakdown.apps[0].app.id)
         assertEquals("com.example.orphan", breakdown.apps[0].app.label)
         assertEquals(50, breakdown.apps[0].bytes)
+        assertEquals(true, breakdown.apps[0].appMissing)
         assertEquals(0, breakdown.unaccountedBytes)
+    }
+
+    @Test
+    fun breakdown_flagsCounterLowerThanVersionTotal() {
+        val breakdown = storageBreakdownFor(
+            ownerUserId = "owner",
+            plan = PlanIds.FREE,
+            usedBytes = 100,
+            apps = listOf(
+                app(id = "owner:one", label = "One"),
+                app(id = "owner:two", label = "Two"),
+            ),
+            versions = listOf(
+                version(appId = "owner:one", applicationId = "one", bytes = 80),
+                version(appId = "owner:two", applicationId = "two", bytes = 80),
+            ),
+        )
+
+        assertEquals(100, breakdown.usedBytes)
+        assertEquals(160, breakdown.accountedBytes())
+        assertEquals(0, breakdown.unaccountedBytes)
+        assertEquals(true, breakdown.hasCounterMismatch())
+    }
+
+    @Test
+    fun breakdown_doesNotFlagMismatchWhenCounterMatchesOrExceedsAppTotal() {
+        val breakdown = storageBreakdownFor(
+            ownerUserId = "owner",
+            plan = PlanIds.FREE,
+            usedBytes = 200,
+            apps = listOf(app(id = "owner:one", label = "One")),
+            versions = listOf(version(appId = "owner:one", applicationId = "one", bytes = 100)),
+        )
+
+        assertEquals(100, breakdown.accountedBytes())
+        assertEquals(100, breakdown.unaccountedBytes)
+        assertEquals(false, breakdown.hasCounterMismatch())
     }
 
     @Test
