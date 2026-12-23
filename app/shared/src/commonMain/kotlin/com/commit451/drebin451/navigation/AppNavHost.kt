@@ -42,6 +42,7 @@ import com.commit451.drebin451.ui.ReleaseDetailScreen
 import com.commit451.drebin451.ui.SettingsScreen
 import com.commit451.drebin451.ui.ShareLandingScreen
 import com.commit451.drebin451.ui.SplashScreen
+import com.commit451.drebin451.ui.StorageUsageScreen
 import com.commit451.drebin451.ui.SubscriptionScreen
 import io.ktor.http.HttpStatusCode
 import kotlin.coroutines.cancellation.CancellationException
@@ -75,6 +76,7 @@ private val appEntryProvider = entryProvider<AppRoute> {
     entry<SettingsRoute> { SettingsScreen() }
     entry<ApiKeysRoute> { ApiKeysScreen() }
     entry<SubscriptionRoute> { SubscriptionScreen() }
+    entry<StorageUsageRoute> { StorageUsageScreen() }
 }
 
 @Composable

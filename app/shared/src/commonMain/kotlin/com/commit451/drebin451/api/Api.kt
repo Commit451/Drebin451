@@ -18,6 +18,7 @@ import com.commit451.drebin451.model.Config
 import com.commit451.drebin451.model.CreateApiKeyRequest
 import com.commit451.drebin451.model.PaginatedResponse
 import com.commit451.drebin451.model.PasswordResetRequest
+import com.commit451.drebin451.model.StorageBreakdown
 import com.commit451.drebin451.model.StorageStatus
 import com.commit451.drebin451.model.User
 import com.commit451.drebin451.model.VersionNote
@@ -83,6 +84,10 @@ object Api {
 
     suspend fun storageStatus(): StorageStatus =
         client.get("$baseUrl/user/storage").bodyOrThrow()
+
+    /** Per-app breakdown of the signed-in user's upload storage, largest apps first. */
+    suspend fun storageBreakdown(): StorageBreakdown =
+        client.get("$baseUrl/user/storage/breakdown").bodyOrThrow()
 
     /** Permanently deletes the signed-in account and all owned server-side data. */
     suspend fun deleteAccount() {

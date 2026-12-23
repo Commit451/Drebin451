@@ -12,7 +12,9 @@ import com.commit451.drebin451.model.Config
 import com.commit451.drebin451.model.PaginatedResponse
 import com.commit451.drebin451.model.PlanIds
 import com.commit451.drebin451.model.PlanLimits
+import com.commit451.drebin451.model.StorageBreakdown
 import com.commit451.drebin451.model.User
+import com.commit451.drebin451.model.storageBreakdownFor
 import com.commit451.drebin451.storage.B2ObjectStorage
 import com.commit451.drebin451.storage.StoredObject
 import com.commit451.drebin451.storage.StoredObjectInfo
@@ -441,6 +443,29 @@ object Firebasis {
         val user = txn.get(ref).get().toObject(User::class.java) ?: return
         val nextUsedBytes = storageUsedBytesAfterRelease(user.storageUsedBytes, bytes)
         txn.update(ref, "storageUsedBytes", nextUsedBytes)
+    }
+
+    /** Per-app breakdown of [user]'s upload storage, computed from their owned apps and versions. */
+    suspend fun storageBreakdown(user: User): StorageBreakdown {
+        val apps = firestore.collection(CollectionApps)
+            .whereEqualTo("ownerUserId", user.uid)
+            .get()
+            .await()
+            .documents
+            .mapNotNull { it.toObject(App::class.java) }
+        val versions = firestore.collectionGroup(CollectionVersions)
+            .whereEqualTo("ownerUserId", user.uid)
+            .get()
+            .await()
+            .documents
+            .mapNotNull { it.toObject(AppVersion::class.java) }
+        return storageBreakdownFor(
+            ownerUserId = user.uid,
+            plan = user.plan,
+            usedBytes = user.storageUsedBytes,
+            apps = apps,
+            versions = versions,
+        )
     }
 
     // --- API keys ---

@@ -1,17 +1,21 @@
 package com.commit451.drebin451.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,6 +43,7 @@ import com.commit451.drebin451.model.PlanIds
 import com.commit451.drebin451.model.PlanLimits
 import com.commit451.drebin451.model.User
 import com.commit451.drebin451.navigation.LocalAppNavigator
+import com.commit451.drebin451.navigation.StorageUsageRoute
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,7 +114,10 @@ internal fun SubscriptionScreen() {
                 ) {
                     state.user?.let { user ->
                         item(key = "current-plan") {
-                            CurrentPlanCard(user = user)
+                            CurrentPlanCard(
+                                user = user,
+                                onViewUsage = { navigator.push(StorageUsageRoute) },
+                            )
                         }
                         item(key = "stripe-plan") {
                             StripePlanCard(
@@ -135,7 +143,7 @@ internal fun SubscriptionScreen() {
 }
 
 @Composable
-private fun CurrentPlanCard(user: User) {
+private fun CurrentPlanCard(user: User, onViewUsage: () -> Unit) {
     val plan = PlanLimits.normalized(user.plan)
     val quotaBytes = PlanLimits.storageQuotaBytes(plan)
     val progress = if (quotaBytes > 0) {
@@ -153,11 +161,27 @@ private fun CurrentPlanCard(user: User) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
-            Text(
-                "${formatSize(user.storageUsedBytes)} of ${formatSize(quotaBytes)} used",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onViewUsage),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "${formatSize(user.storageUsedBytes)} of ${formatSize(quotaBytes)} used",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "Breakdown",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(end = 2.dp),
+                )
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

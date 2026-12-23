@@ -305,6 +305,13 @@ fun Application.module() {
             call.respond(user.storageStatus())
         }
 
+        // Per-app breakdown of the current user's upload storage, largest apps first.
+        get("/$prefix/user/storage/breakdown") {
+            val auth = requireUser() ?: return@get
+            val user = Firebasis.refreshPlanIfStale(currentUser(auth))
+            call.respond(Firebasis.storageBreakdown(user))
+        }
+
         // Start a Stripe Checkout subscription flow for Pro.
         post("/$prefix/billing/checkout") {
             val auth = requireUser() ?: return@post
