@@ -62,6 +62,7 @@ import com.commit451.drebin451.navigation.AboutRoute
 import com.commit451.drebin451.navigation.ApiKeysRoute
 import com.commit451.drebin451.navigation.LocalAppNavigator
 import com.commit451.drebin451.navigation.LoginRoute
+import com.commit451.drebin451.navigation.StorageUsageRoute
 import com.commit451.drebin451.navigation.SubscriptionRoute
 import com.commit451.drebin451.update.LocalSelfUpdateSettings
 import com.commit451.drebin451.update.SelfUpdateSettings
@@ -167,6 +168,19 @@ internal fun SettingsScreen() {
                     },
                     modifier = Modifier.clickable { navigator.push(SubscriptionRoute) },
                 )
+                user?.let { signedInUser ->
+                    ListItem(
+                        headlineContent = { Text("Storage usage") },
+                        supportingContent = { Text(signedInUser.storageUsageSummary()) },
+                        trailingContent = {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null
+                            )
+                        },
+                        modifier = Modifier.clickable { navigator.push(StorageUsageRoute) },
+                    )
+                }
                 ListItem(
                     headlineContent = { Text("API keys") },
                     supportingContent = { Text("Create and manage keys for API access") },
@@ -342,13 +356,10 @@ internal fun deleteAccountConfirmationText(email: String): String {
             "This can't be undone."
 }
 
+internal fun com.commit451.drebin451.model.User.storageUsageSummary(): String =
+    "${formatSize(storageUsedBytes)} of ${formatSize(PlanLimits.storageQuotaBytes(plan))} used"
+
 private fun com.commit451.drebin451.model.User.planSummary(): String {
     val planLabel = if (PlanLimits.normalized(plan) == PlanIds.PRO) "Pro" else "Free"
-    return "$planLabel • ${formatSize(storageUsedBytes)} of ${
-        formatSize(
-            PlanLimits.storageQuotaBytes(
-                plan
-            )
-        )
-    } used"
+    return "$planLabel • ${storageUsageSummary()}"
 }
