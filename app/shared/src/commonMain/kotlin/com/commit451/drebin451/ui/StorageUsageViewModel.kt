@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commit451.drebin451.api.Api
 import com.commit451.drebin451.auth.UserManager
+import com.commit451.drebin451.model.StorageBreakdown
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,7 +12,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class StorageUsageViewModel : ViewModel() {
+class StorageUsageViewModel internal constructor(
+    private val fetchBreakdown: suspend () -> StorageBreakdown,
+) : ViewModel() {
+    constructor() : this(Api::storageBreakdown)
+
     private val _state = MutableStateFlow(StorageUsageState())
     val state: StateFlow<StorageUsageState> = _state.asStateFlow()
     private var refreshGeneration = 0L
@@ -32,9 +37,9 @@ class StorageUsageViewModel : ViewModel() {
     fun load() {
         val generation = ++refreshGeneration
         viewModelScope.launch {
-            _state.update { it.copy(loading = true) }
+            _state.update { it.copy(loading = true, refreshing = false) }
             try {
-                val breakdown = Api.storageBreakdown()
+                val breakdown = fetchBreakdown()
                 if (generation != refreshGeneration) return@launch
                 _state.update { it.copy(breakdown = breakdown, loading = false) }
             } catch (t: Throwable) {
@@ -55,7 +60,7 @@ class StorageUsageViewModel : ViewModel() {
         viewModelScope.launch {
             _state.update { it.copy(refreshing = true) }
             try {
-                val breakdown = Api.storageBreakdown()
+                val breakdown = fetchBreakdown()
                 if (generation != refreshGeneration) return@launch
                 _state.update { it.copy(breakdown = breakdown, refreshing = false) }
             } catch (t: Throwable) {
@@ -78,7 +83,7 @@ class StorageUsageViewModel : ViewModel() {
         val generation = ++refreshGeneration
         viewModelScope.launch {
             try {
-                val breakdown = Api.storageBreakdown()
+                val breakdown = fetchBreakdown()
                 if (generation != refreshGeneration) return@launch
                 _state.update {
                     it.copy(breakdown = breakdown, loading = false, refreshing = false)
