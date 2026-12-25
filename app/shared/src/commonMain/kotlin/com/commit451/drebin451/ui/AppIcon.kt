@@ -18,10 +18,10 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 
 /**
- * An app's launcher icon, loaded from [imageUrl] with Coil. Real icon images are rendered directly
- * so transparent APK icons do not get an extra surface-tinted tile behind them. Falls back to a
- * generic Android glyph on a surface-tinted tile when no icon URL is set (older uploads, or APKs
- * with only an adaptive/vector icon the server couldn't rasterize).
+ * An app's launcher icon, loaded from [imageUrl] with Coil and clipped to a rounded square.
+ * Loaded icons keep their transparency. Only the fallback Android glyph gets a surface-tinted
+ * tile when no icon URL is set (older uploads, or APKs with only an adaptive/vector icon the
+ * server couldn't rasterize).
  */
 @Composable
 fun AppIcon(
@@ -30,12 +30,13 @@ fun AppIcon(
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
 ) {
+    val iconModifier = modifier
+        .size(size)
+        .clip(RoundedCornerShape(size / 4))
+
     if (imageUrl.isBlank()) {
         Box(
-            modifier = modifier
-                .size(size)
-                .clip(RoundedCornerShape(size / 4))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = iconModifier.background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -50,7 +51,7 @@ fun AppIcon(
             model = imageUrl,
             contentDescription = contentDescription,
             contentScale = ContentScale.Fit,
-            modifier = modifier.size(size),
+            modifier = iconModifier,
         )
     }
 }
