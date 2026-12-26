@@ -99,24 +99,24 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     val showFollow = isPushSupported()
     var requestNotifPermission by remember { mutableStateOf(false) }
     var appMenuExpanded by remember { mutableStateOf(false) }
+    var showDeleteBuilds by remember(app.id) { mutableStateOf(false) }
     var confirmDeleteApp by remember { mutableStateOf(false) }
     var confirmDeleteShared by remember { mutableStateOf(false) }
     var versionPendingDelete by remember { mutableStateOf<AppVersion?>(null) }
     var versionPendingNoteEdit by remember { mutableStateOf<AppVersion?>(null) }
     var versionPendingNoteDelete by remember { mutableStateOf<AppVersion?>(null) }
     var selection by remember { mutableStateOf(VersionSelection()) }
-    var versionsPendingDelete by remember { mutableStateOf<List<AppVersion>>(emptyList()) }
+    var pendingDeletion by remember(app.id) { mutableStateOf<BuildDeletionConfirmation?>(null) }
 
-    // Match Gmail's contextual mode: dismiss confirmation first, then clear selection when toolbar X,
-    // Android system Back, or browser Back is used before allowing route navigation.
-    DisposableEffect(navigator, selection.active, versionsPendingDelete.isNotEmpty()) {
-        val shouldIntercept = selection.active || versionsPendingDelete.isNotEmpty()
+    // Dismiss the current overlay or selection before allowing Back to leave the detail route.
+    val shouldIntercept = selection.active || showDeleteBuilds || pendingDeletion != null
+    DisposableEffect(navigator, shouldIntercept) {
         val removeInterceptor = if (shouldIntercept) {
             navigator.interceptBack {
-                if (versionsPendingDelete.isNotEmpty()) {
-                    versionsPendingDelete = emptyList()
-                } else {
-                    selection = selection.clear()
+                when {
+                    pendingDeletion != null -> pendingDeletion = null
+                    showDeleteBuilds -> showDeleteBuilds = false
+                    else -> selection = selection.clear()
                 }
                 true
             }
@@ -220,8 +220,9 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                         }
                         IconButton(
                             onClick = {
-                                versionsPendingDelete = state.versions.filter {
-                                    it.id in selection.versionIds
+                                val selected = state.versions.filter { it.id in selection.versionIds }
+                                if (selected.isNotEmpty()) {
+                                    pendingDeletion = BuildDeletionConfirmation(selected)
                                 }
                             },
                         ) {
@@ -277,6 +278,16 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                     },
                                 )
                                 if (isOwner) {
+                                    DropdownMenuItem(
+                                        text = { Text("Delete builds") },
+                                        enabled = state.versions.isNotEmpty() && !state.loading &&
+                                            !state.refreshing && !state.uploading &&
+                                            state.deletingVersionIds.isEmpty(),
+                                        onClick = {
+                                            appMenuExpanded = false
+                                            showDeleteBuilds = true
+                                        },
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Delete app") },
                                         onClick = {
@@ -459,22 +470,36 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
         )
     }
 
-    if (versionsPendingDelete.isNotEmpty()) {
-        val count = versionsPendingDelete.size
-        val buildsLabel = if (count == 1) "this build" else "these $count builds"
+    if (showDeleteBuilds && isOwner) {
+        DeleteBuildsSheet(
+            appName = app.label.ifBlank { app.applicationId },
+            loadOptions = vm::loadBuildDeletionOptions,
+            onSelect = {
+                showDeleteBuilds = false
+                pendingDeletion = it
+            },
+            onDismiss = { showDeleteBuilds = false },
+            onUnavailable = { message ->
+                showDeleteBuilds = false
+                vm.notify(message)
+            },
+        )
+    }
+
+    pendingDeletion?.let { pending ->
         DrebinAlertDialog(
-            onDismissRequest = { versionsPendingDelete = emptyList() },
-            title = { Text(if (count == 1) "Delete build?" else "Delete builds?") },
-            text = { Text("This permanently deletes $buildsLabel. This can't be undone.") },
+            onDismissRequest = { pendingDeletion = null },
+            title = { Text(pending.title) },
+            text = { Text("${pending.description} This can't be undone.") },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.deleteVersions(versionsPendingDelete)
-                    versionsPendingDelete = emptyList()
+                    vm.deleteVersions(pending.versions)
+                    pendingDeletion = null
                     selection = selection.clear()
-                }) { Text("Delete") }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { versionsPendingDelete = emptyList() }) { Text("Cancel") }
+                TextButton(onClick = { pendingDeletion = null }) { Text("Cancel") }
             },
         )
     }
@@ -581,11 +606,7 @@ private fun VersionCard(
     onDeleteNote: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val title = when {
-        version.versionName.isNotBlank() -> "v${version.versionName} (${version.versionCode})"
-        version.versionCode > 0 -> "Build ${version.versionCode}"
-        else -> version.fileName
-    }
+    val title = releaseTitle(version)
     var menuExpanded by remember { mutableStateOf(false) }
     val cardModifier = if (selectionMode) {
         Modifier

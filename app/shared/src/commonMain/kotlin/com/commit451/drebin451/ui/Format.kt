@@ -1,5 +1,13 @@
 package com.commit451.drebin451.ui
 
+import com.commit451.drebin451.model.AppVersion
+
+internal fun releaseTitle(version: AppVersion): String = when {
+    version.versionName.isNotBlank() -> "v${version.versionName} (${version.versionCode})"
+    version.versionCode > 0 -> "Build ${version.versionCode}"
+    else -> version.fileName.ifBlank { "Release" }
+}
+
 /** Human-readable byte size, e.g. "12.3 MB". Shared by the app + version lists. */
 internal fun formatSize(bytes: Long): String {
     if (bytes <= 0) return "0 B"

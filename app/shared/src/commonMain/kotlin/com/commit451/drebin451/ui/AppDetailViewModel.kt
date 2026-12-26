@@ -10,6 +10,7 @@ import com.commit451.drebin451.follow.unfollowApp
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.BatchDeleteVersionsRequest
+import com.commit451.drebin451.model.PaginatedResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,32 @@ private val confirmedVersionDeletionScope = CoroutineScope(SupervisorJob() + Dis
 
 internal fun versionDeletionBatches(versions: List<AppVersion>): List<List<AppVersion>> =
     versions.chunked(BatchDeleteVersionsRequest.MAX_VERSION_IDS)
+
+internal class BuildDeletionOptions(val all: List<AppVersion>) {
+    // Match the app's latestVersionCode, not the order of the upload list. Reuploads can share a code.
+    val latest = all.maxWithOrNull(compareBy(AppVersion::versionCode, AppVersion::createdAt))
+    val allButLatest = all.filterNot { it.id == latest?.id }
+}
+
+/** Take a fresh snapshot before confirmation. Never offer to delete an incomplete list. */
+internal suspend fun fetchBuildDeletionOptions(
+    appId: String,
+    fetchPage: suspend (String?) -> PaginatedResponse<AppVersion>,
+): BuildDeletionOptions {
+    val builds = linkedMapOf<String, AppVersion>()
+    val visited = mutableSetOf<String>()
+    var token: String? = null
+    do {
+        val page = fetchPage(token)
+        for (version in page.items) {
+            check(version.appId == appId && version.id.isNotBlank()) { "Invalid build in app history" }
+            builds[version.id] = version
+        }
+        token = page.nextPageToken
+        check(token == null || visited.add(token)) { "Repeated build page token" }
+    } while (token != null)
+    return BuildDeletionOptions(builds.values.toList())
+}
 
 class AppDetailViewModel(initialApp: App) : ViewModel() {
     private val appId = initialApp.id
@@ -226,6 +253,11 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
             }
         }
     }
+
+    internal suspend fun loadBuildDeletionOptions(): BuildDeletionOptions =
+        fetchBuildDeletionOptions(appId) { token ->
+            Api.appVersions(appId, pageToken = token, pageSize = 50)
+        }
 
     /** Deletes selected builds in bounded server batches and removes every success immediately. */
     fun deleteVersions(versions: Collection<AppVersion>) {

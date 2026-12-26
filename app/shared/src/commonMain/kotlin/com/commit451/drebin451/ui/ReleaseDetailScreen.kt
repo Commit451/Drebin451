@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import com.commit451.drebin451.api.Api
 import com.commit451.drebin451.file.InstallPhase
 import com.commit451.drebin451.file.rememberApkInstaller
-import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.navigation.AppShareRoute
 import com.commit451.drebin451.navigation.LocalAppNavigator
 import com.commit451.drebin451.navigation.ReleaseDetailRoute
@@ -226,10 +225,4 @@ private fun ReleaseMetadataRow(label: String, value: String) {
         )
         Text(value, style = MaterialTheme.typography.bodyMedium)
     }
-}
-
-private fun releaseTitle(version: AppVersion): String = when {
-    version.versionName.isNotBlank() -> "v${version.versionName} (${version.versionCode})"
-    version.versionCode > 0 -> "Build ${version.versionCode}"
-    else -> version.fileName.ifBlank { "Release" }
 }
