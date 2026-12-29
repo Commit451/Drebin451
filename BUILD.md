@@ -45,15 +45,14 @@ production-signed.
 ### Android self-updates
 
 Push a stable tag such as `1.2.3` or `v1.2.3`; no version files need editing. Gradle reads
-the release ref for both APKs, drops the optional `v`, and encodes the version as
+the release ref, drops the optional `v`, and encodes the version as
 `major * 1000000 + minor * 1000 + patch` (each part is 0–999, code must be positive).
 Local and main builds use the highest reachable stable tag with a `-dev` suffix. Android
 reads the resulting `BuildConfig.VERSION_NAME` and `VERSION_CODE` for Settings and updates.
 
-The tag job publishes `Drebin451.apk` and `Drebin451-share.apk` as two files of one release
-of the `drebin451` project before publishing the same files on GitHub. The main job publishes
-a development release in that project. Use `DREBIN_API_KEY` for its owner. Neither job infers
-identity or version from the package.
+The tag job builds one signed `Drebin451.apk` and publishes that same file to the `drebin451`
+project and then to GitHub Releases. The main job publishes a development release in that
+project. Use `DREBIN_API_KEY` for its owner. Neither job infers identity or version from the package.
 
 On Android, **Settings → Check for updates on startup** defaults to on. **Check for updates**
 also works with startup checks off. The checker reads GitHub's latest stable release metadata
@@ -62,30 +61,21 @@ page, not a hard-coded Drebin451 share. It does not install files from hosted pr
 
 ### Shared-link installs
 
-`/app/{shareId}` (including `/releases/{releaseId}`) previews only the label and project
-icon. Access and downloads still require sign-in. The landing page's download is
-`Drebin451-share.apk`, built with `-Pdrebin451.shareInstall=true`. This is the same Android
-package, version and signing key as `Drebin451.apk`; only the first-launch browser check differs.
-Tagged releases build both. **Publish the first tag with both assets before rolling out the new
-landing page.** A push to `main` deploys the server and site, not GitHub release assets.
-The web deploy checks the latest release before publishing; if it stops at that check,
-publish both assets and rerun the web job.
+`/app/{shareId}` and `/app/{shareId}/releases/{releaseId}` preview only the project name and
+icon. Viewing the project or downloading its files requires sign-in. The public **Download
+Drebin451 APK** button uses the same `Drebin451.apk` as About and Settings. Web deployment
+checks that this file is available in the latest GitHub release. Deploy the updated site before
+the first single-APK tag so the old page never points at a missing asset.
 
-On Android, tapping Download saves the path in the current browser. It is valid for 30 minutes;
-the browser clears it on use or the first visit after expiry. The app retains a received path
-privately for up to 24 hours while awaiting sign-in and discards it after use or on sign-out.
-On first launch the share build uses the default browser's HTTPS Auth Tab to return the path
-once, via a fragment. The browser must have the original storage and verify the installed
-signing key against `drebin451.com/.well-known/assetlinks.json`. No clipboard access, device
-matching, credentials or per-recipient share IDs in the APK. If storage, verification or Auth Tabs are
-unavailable, return to the page and use **Open in Drebin451**, or reopen the original link.
+Downloading the APK does not save the share in the browser. After installing, return to the
+page and tap **Open in Drebin451**, or reopen the original link. The app keeps the explicit
+link in memory through sign-in. Launching from the installer or home screen does not look for a share.
 
-For a device check, start with a clean install on a test phone and use the default Android
-browser in a non-private tab. Open a valid share signed out, check the displayed name/icon,
-download, install and launch from the installer (without re-tapping the link). Sign in and
-verify the matching detail opens once, Back shows Home, and relaunch does not reopen it.
-Repeat with a release URL, a revoked link, and a cancelled browser tab. Local unsigned or
-debug-signed builds cannot validate the production callback without a matching association.
+For a device check, start with a signed-out Android browser and a clean install. Verify that
+opening from the installer does not launch a browser. Return to the page, tap **Open in Drebin451**
+and sign in. Check that the matching project or release opens once, Back shows Home, and
+relaunch does not reopen it. Repeat with the original link and a revoked link. Verified App
+Links require a signing key listed in `drebin451.com/.well-known/assetlinks.json`.
 
 ### Web deployment (Wasm only)
 

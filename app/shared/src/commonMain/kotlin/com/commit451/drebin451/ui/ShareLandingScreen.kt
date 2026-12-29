@@ -40,7 +40,7 @@ import com.commit451.drebin451.model.AppSharePreview
 import com.commit451.drebin451.navigation.LocalAppNavigator
 import com.commit451.drebin451.navigation.LoginRoute
 import com.commit451.drebin451.share.ShareTarget
-import com.commit451.drebin451.share.shareInstallActions
+import com.commit451.drebin451.share.shareLandingActions
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 
@@ -106,8 +106,7 @@ internal fun ShareLandingScreen(target: ShareTarget) {
 @Composable
 private fun ShareInvitation(target: ShareTarget, preview: AppSharePreview) {
     val navigator = LocalAppNavigator.current
-    val install = remember(target) { shareInstallActions(target.path) }
-    var saved by remember(target) { mutableStateOf<Boolean?>(null) }
+    val actions = remember(target) { shareLandingActions(target.path) }
     val action = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         AppIcon(if (preview.hasIcon) Api.shareIconUrl(target.shareId) else "", null, size = 64.dp)
@@ -123,20 +122,17 @@ private fun ShareInvitation(target: ShareTarget, preview: AppSharePreview) {
     Button(onClick = { navigator.push(LoginRoute()) }, modifier = action) {
         Text("Sign in on the web")
     }
-    if (install != null) {
-        OutlinedButton(onClick = { saved = install.download() }, modifier = action) {
+    if (actions != null) {
+        OutlinedButton(onClick = actions.downloadApk, modifier = action) {
             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(20.dp))
             Text("Download Drebin451 APK", Modifier.padding(start = 8.dp))
         }
-        if (saved != null) {
-            Text(
-                if (saved == true) "Install and open Drebin451 on this phone, then sign in. " +
-                    "If the $item doesn’t open, return here and tap Open in Drebin451."
-                else "After installing, reopen the original link on your Android device to continue.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        install.open?.let { open ->
+        Text(
+            if (actions.openInApp != null) "After installing, return here and tap “Open in Drebin451”."
+            else "After installing, reopen the shared link on your Android device.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        actions.openInApp?.let { open ->
             TextButton(onClick = open, modifier = action) { Text("Open in Drebin451") }
         }
     }

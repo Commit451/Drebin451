@@ -5,12 +5,6 @@
     <!-- Android 13+: required to display the "new release" push notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <queries>
-        <intent>
-            <action android:name="android.support.customtabs.action.CustomTabsService" />
-        </intent>
-    </queries>
-
     <application
         android:name=".Drebin451Application"
         android:allowBackup="false"

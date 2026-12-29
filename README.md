@@ -18,6 +18,10 @@ or choose **Download all (ZIP)** to get the whole release together.
 4. Use **Add files** inside a release if another platform is ready later. Use **New release** inside
    the project for the next version. The project link does not change.
 
+Opening a shared link on Android for the first time? Install **Drebin451.apk**, then return to
+the page and tap **Open in Drebin451** or reopen the original link. Sign in to see the shared
+project or release.
+
 A release holds **1–32 files**, each up to **1 GiB**, subject to account storage. The ZIP is generated
 on demand, not stored as an extra copy. An uploaded ZIP stays intact. Android offers **Save as…** for
 every file. Drebin451 does not install, sign or convert distributions.

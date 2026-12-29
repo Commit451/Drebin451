@@ -1,6 +1,5 @@
 package com.commit451.drebin451
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
@@ -9,20 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.browser.auth.AuthTabIntent
-import androidx.browser.customtabs.CustomTabsClient
-import androidx.core.net.toUri
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import com.commit451.drebin451.appinfo.AppBuildInfo
 import com.commit451.drebin451.auth.initializeAuth
 import com.commit451.drebin451.push.SelfUpdateNotifications
 import com.commit451.drebin451.share.DeepLink
 import com.commit451.drebin451.share.PendingDeepLink
-import com.commit451.drebin451.share.ShareInstall
-import com.commit451.drebin451.share.ShareLinks
-import kotlinx.coroutines.launch
 
 internal val androidBuildInfo = AppBuildInfo(
     versionName = BuildConfig.VERSION_NAME,
@@ -32,11 +22,6 @@ internal val androidBuildInfo = AppBuildInfo(
 
 class MainActivity : ComponentActivity() {
     private val updates = SelfUpdateNotifications(this)
-    private val installHandoff get() = (application as Drebin451Application).installHandoff
-    private val installTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
-        val callback = if (result.resultCode == AuthTabIntent.RESULT_OK) result.resultUri else null
-        installHandoff.receive(callback?.toString())
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // The app is always dark-themed (see App.kt), so force light system-bar icons regardless of
@@ -57,40 +42,10 @@ class MainActivity : ComponentActivity() {
         // Keep this as a static R reference: release resource shrinking cannot see resources looked
         // up through getIdentifier() and previously removed this value from the published APK.
         initializeAuth(getString(R.string.default_web_client_id))
-        if (captureDeepLink(intent)) {
-            clearDeepLinkIntent()
-        } else {
-            val shareLaunch = BuildConfig.SHARE_INSTALL && intent.action == Intent.ACTION_MAIN
-            lifecycleScope.launch {
-                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    if (installHandoff.begin(eligible = shareLaunch)) checkInstallShare()
-                }
-            }
-        }
+        captureDeepLink()
 
         setContent {
             updates.Provide { App(androidBuildInfo) }
-        }
-    }
-
-    private fun checkInstallShare() {
-        // Use only the default browser's verified HTTPS callback. Unsupported browsers, cancelled
-        // tabs and disabled storage leave the normal login and explicit App Link available.
-        try {
-            val provider = CustomTabsClient.getPackageName(this, null)
-            if (provider == null || !CustomTabsClient.isAuthTabSupported(this, provider)) {
-                installHandoff.cancel()
-                return
-            }
-            val tab = AuthTabIntent.Builder().build()
-            tab.intent.setPackage(provider)
-            tab.launch(
-                installTab, ShareInstall.START_URL.toUri(), ShareLinks.HOST_NAME, ShareInstall.RETURN_PATH,
-            )
-        } catch (_: ActivityNotFoundException) {
-            installHandoff.cancel()
-        } catch (_: SecurityException) {
-            installHandoff.cancel()
         }
     }
 
@@ -98,25 +53,15 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // singleTop: a link tapped while we're already running arrives here, not a fresh onCreate.
         setIntent(intent)
-        if (captureDeepLink(intent)) {
-            clearDeepLinkIntent()
-        }
+        captureDeepLink()
     }
 
     /** Records an incoming deep link (if any) so the UI can navigate to it once routing is ready. */
-    private fun captureDeepLink(intent: Intent?): Boolean {
-        val target = DeepLink.parse(intent?.dataString) ?: return false
-        installHandoff.cancel()
+    private fun captureDeepLink() {
+        val target = DeepLink.parse(intent?.dataString) ?: return
         PendingDeepLink.set(target)
-        return true
-    }
 
-    /**
-     * Android keeps the Activity's last Intent around for task restore / launcher re-entry. Once a
-     * notification or App Link has been copied into PendingDeepLink, replace that source Intent with
-     * a plain launcher Intent so reopening the existing task cannot replay the same deep link.
-     */
-    private fun clearDeepLinkIntent() {
+        // Replace the App Link or notification intent so reopening the task can't replay it.
         setIntent(
             Intent(Intent.ACTION_MAIN)
                 .setClass(this, MainActivity::class.java)

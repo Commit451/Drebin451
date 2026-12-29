@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.os.Build
 import com.commit451.drebin451.follow.initFollows
 import com.commit451.drebin451.push.NotificationChannels
-import com.commit451.drebin451.share.InstallHandoff
 import com.commit451.drebin451.ui.initHomePreferences
 import com.commit451.drebin451.update.SelfUpdatePreferences
 
@@ -17,7 +16,6 @@ import com.commit451.drebin451.update.SelfUpdatePreferences
  * exists before [com.commit451.drebin451.push.AppMessagingService] posts a notification.
  */
 class Drebin451Application : Application() {
-    internal val installHandoff by lazy { InstallHandoff(this) }
     internal val selfUpdatePreferences by lazy { SelfUpdatePreferences(this) }
 
     override fun onCreate() {

@@ -13,7 +13,6 @@ class SelfUpdateTest {
     private val release = """{
         "tag_name":"v1.0.10", "draft":false, "prerelease":false, "other":"ignored",
         "assets":[
-            {"name":"Drebin451-share.apk","state":"uploaded","size":100},
             {"name":"Drebin451.apk","state":"uploaded","size":120,"digest":"sha256:$hash"}
         ]
     }"""

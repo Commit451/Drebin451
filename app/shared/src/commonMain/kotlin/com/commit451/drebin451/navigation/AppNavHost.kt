@@ -162,7 +162,7 @@ internal suspend fun resolvePendingLink(
     appVersion: suspend (String, String) -> AppVersion = Api::appVersion,
 ): LinkFailure? {
     if (!canHandlePendingDeepLink(currentRoute, signedIn)) return null
-    val target = PendingDeepLink.targetForResolution() ?: return null
+    val target = PendingDeepLink.target.value ?: return null
     // The Shared entry is committed even if the subsequent release lookup fails.
     suspend fun openShare(shareId: String): App =
         addSharedApp(shareId).also { AppListEvents.notifyChanged() }

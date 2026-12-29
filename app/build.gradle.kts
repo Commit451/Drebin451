@@ -1,4 +1,4 @@
-// One source for both Android variants and the web Settings screen. A source archive or
+// One source for Android and the web Settings screen. A source archive or
 // shallow checkout may have no Git history, but publishing always requires a valid tag.
 fun git(vararg args: String): String = runCatching {
     val output = providers.exec {

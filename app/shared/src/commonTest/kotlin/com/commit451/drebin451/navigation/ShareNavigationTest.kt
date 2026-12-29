@@ -3,8 +3,9 @@ package com.commit451.drebin451.navigation
 import com.commit451.drebin451.api.HttpException
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
+import com.commit451.drebin451.share.DeepLink
 import com.commit451.drebin451.share.PendingDeepLink
-import com.commit451.drebin451.share.ShareInstall
+import com.commit451.drebin451.share.ShareLinks
 import com.commit451.drebin451.share.ShareTarget
 import com.commit451.drebin451.ui.AppListEvents
 import io.ktor.http.HttpStatusCode
@@ -28,9 +29,13 @@ class ShareNavigationTest {
     fun clear() = PendingDeepLink.set(null)
 
     @Test
-    fun install_callback_waits_for_login_and_opens_the_shared_app_exactly_once() = runTest {
-        val fromBrowser = ShareInstall.parseCallback("https://drebin451.com/install-complete#${target.path}")
-        PendingDeepLink.set(fromBrowser)
+    fun plain_launch_does_not_open_a_share() = runTest {
+        assertNull(resolvePendingLink(HomeRoute, true, { error("Unexpected navigation") }, { error("No link") }))
+    }
+
+    @Test
+    fun explicit_app_link_waits_for_login_and_opens_the_shared_app_exactly_once() = runTest {
+        PendingDeepLink.set(DeepLink.parse(ShareLinks.appUrl(app.shareId)))
         val stack = mutableListOf<AppRoute>(LoginRoute())
         var opens = 0
         suspend fun resolve() = resolvePendingLink(stack.last(), signedIn = true, navigate = { stack.add(it) },
@@ -46,9 +51,11 @@ class ShareNavigationTest {
     }
 
     @Test
-    fun a_release_link_opens_the_specific_release() = runTest {
+    fun a_release_link_preserves_the_specific_release_through_sign_in() = runTest {
         val release = ShareTarget.Release(app.shareId, "version-1")
-        PendingDeepLink.set(release)
+        PendingDeepLink.set(DeepLink.parse(ShareLinks.releaseUrl(app.shareId, release.versionId)))
+        assertNull(resolvePendingLink(LoginRoute(), false, { error("Not signed in") }, { error("Not signed in") }))
+        assertEquals(release, PendingDeepLink.target.value)
         var destination: AppRoute? = null
         val result = resolvePendingLink(HomeRoute, true, { destination = it }, { app }) { appId, id ->
             AppVersion(id = id, appId = appId)
@@ -58,6 +65,7 @@ class ShareNavigationTest {
         assertEquals(app, route.app)
         assertEquals(release.versionId, route.version.id)
         assertEquals(app.id, route.version.appId)
+        assertNull(PendingDeepLink.target.value)
     }
 
     @Test

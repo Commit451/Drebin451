@@ -62,7 +62,6 @@ dependencies {
     implementation(projects.app.shared)
 
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.browser)
 
     // FCM: the FirebaseMessagingService that receives pushes lives in this module.
     implementation(platform(libs.firebase.bom))
@@ -79,9 +78,6 @@ android {
 
     defaultConfig {
         applicationId = "com.commit451.drebin451"
-        // Only the landing-page asset checks the browser. The regular APK never opens a tab.
-        val shareInstall = providers.gradleProperty("drebin451.shareInstall").orNull.toBoolean()
-        buildConfigField("boolean", "SHARE_INSTALL", shareInstall.toString())
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = appVersionCode

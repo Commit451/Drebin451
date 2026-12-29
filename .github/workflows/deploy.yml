@@ -1,6 +1,6 @@
 name: 🚀 Deploy
 on:
-  # Rebuild the production site from main after a version tag, without republishing APKs.
+  # Rebuild the production site from main after a version tag, without republishing the APK.
   workflow_dispatch:
     inputs:
       deploy_web:
@@ -318,14 +318,14 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Check that the landing page can download the shared-install APK
+      - name: Check that the website can download the release APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ready=$(gh release view --repo "$GITHUB_REPOSITORY" --json assets \
-            --jq 'any(.assets[]; .name == "Drebin451-share.apk" and .state == "uploaded" and .size > 0)')
+            --jq 'any(.assets[]; .name == "Drebin451.apk" and .state == "uploaded" and .size > 0)')
           if [[ "$ready" != true ]]; then
-            echo "::error::Publish a release containing Drebin451-share.apk, then rerun the web deployment."
+            echo "::error::Publish a release containing Drebin451.apk, then rerun the web deployment."
             exit 1
           fi
 
@@ -381,32 +381,20 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew :app:androidApp:assembleRelease --warning-mode all
-      - name: Prepare GitHub release asset
+      - name: Prepare the release APK
         run: cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Drebin451.apk
-      - name: Build the share-page APK with the same key and package
-        env:
-          ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          ./gradlew :app:androidApp:assembleRelease -Pdrebin451.shareInstall=true --warning-mode all
-          cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Drebin451-share.apk
-      - name: Publish both tagged distributions in one Drebin451 release
+      - name: Publish the tagged APK to Drebin451
         uses: Commit451/drebin451-release@86b1f68ce44e3a7a20d731a3f21bd83ed0a4ce4a # v2 multipart releases
         with:
           api-key: ${{ secrets.DREBIN_API_KEY }}
           project-id: drebin451
           project-name: Drebin451
           version-name: ${{ github.ref_name }}
-          files: |
-            Drebin451.apk
-            Drebin451-share.apk
+          files: Drebin451.apk
           note: GitHub release ${{ github.ref_name }}
       - name: Create GitHub release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
-          files: |
-            Drebin451.apk
-            Drebin451-share.apk
+          files: Drebin451.apk
           fail_on_unmatched_files: true
           generate_release_notes: true
