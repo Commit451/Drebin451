@@ -1,16 +1,10 @@
 package com.commit451.drebin451.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -21,6 +15,11 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import drebin451.app.shared.generated.resources.Res
+import drebin451.app.shared.generated.resources.allDrawableResources
+import drebin451.app.shared.generated.resources.project_other
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 
 internal fun appIconRequest(
     context: PlatformContext,
@@ -37,10 +36,19 @@ internal fun appIconRequest(
 
 internal expect fun ImageRequest.Builder.configurePlatformIcon(sharePreview: Boolean)
 
-/** Owner-selected or extracted icon. Use a neutral tile for projects without an image. */
+/** Never replace an owner-selected or APK-supplied icon with a generated one. */
+internal fun projectIconFallback(imageUrl: String, projectName: String): DrawableResource? {
+    if (imageUrl.isNotBlank()) return null
+    val initial = projectName.firstOrNull { !it.isWhitespace() }
+        ?.takeIf { it in 'A'..'Z' || it in 'a'..'z' }
+        ?: return Res.drawable.project_other
+    return Res.allDrawableResources.getValue("project_${initial.lowercaseChar()}")
+}
+
 @Composable
 fun AppIcon(
     imageUrl: String,
+    projectName: String,
     contentDescription: String?,
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
@@ -50,18 +58,13 @@ fun AppIcon(
         .size(size)
         .clip(RoundedCornerShape(size / 4))
 
-    if (imageUrl.isBlank()) {
-        Box(
-            modifier = iconModifier.background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Folder,
-                contentDescription = contentDescription,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(size / 2),
-            )
-        }
+    val fallback = projectIconFallback(imageUrl, projectName)
+    if (fallback != null) {
+        Image(
+            painter = painterResource(fallback),
+            contentDescription = contentDescription,
+            modifier = iconModifier,
+        )
     } else {
         val context = LocalPlatformContext.current
         val request = remember(context, imageUrl, sharePreview) {

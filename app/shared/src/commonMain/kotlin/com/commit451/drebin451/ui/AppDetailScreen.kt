@@ -167,6 +167,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             AppIcon(
                                 imageUrl = app.imageUrl,
+                                projectName = app.displayName,
                                 contentDescription = null,
                                 size = 36.dp,
                             )

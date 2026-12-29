@@ -1,3 +1,4 @@
+import com.android.ide.common.vectordrawable.Svg2Vector
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -16,6 +17,27 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinSerialization)
+}
+
+// Compose's Android painter can't load SVGs. Convert the originals once at build time so
+// both clients use the same vector drawables as the Drebin451 logo, without a runtime decoder.
+val prepareSharedResources = tasks.register<Sync>("prepareSharedResources") {
+    from("src/commonMain/composeResources")
+    into(layout.buildDirectory.dir("generated/sharedResources"))
+    val icons = fileTree("src/commonMain/projectIcons") { include("*.svg") }
+    inputs.files(icons).withPathSensitivity(PathSensitivity.RELATIVE)
+    doLast {
+        val drawables = destinationDirectory.get().dir("drawable").asFile.apply { mkdirs() }
+        icons.forEach { svg ->
+            val xml = drawables.resolve("${svg.nameWithoutExtension}.xml")
+            val errors = xml.outputStream().use { Svg2Vector.parseSvgToXml(svg.toPath(), it) }
+            check(errors.isNullOrBlank()) { "Cannot convert ${svg.name}: $errors" }
+        }
+    }
+}
+
+compose.resources {
+    customDirectory("commonMain", prepareSharedResources.flatMap { it.destinationDirectory })
 }
 
 abstract class GenerateFirebaseWebConfigTask : DefaultTask() {

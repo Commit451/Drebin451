@@ -116,6 +116,7 @@ internal fun AppShareScreen(route: AppShareRoute) {
                     ) {
                         AppIcon(
                             imageUrl = app.imageUrl,
+                            projectName = app.displayName,
                             contentDescription = null,
                             size = 56.dp,
                         )

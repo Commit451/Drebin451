@@ -30,6 +30,8 @@ Open a project and choose **⋮ → Rename project** to edit its display name wi
 The project ID, files and share links stay the same. From the same menu, **Add icon**, **Change icon**
 or **Remove icon** lets the owner customize the image. Use a PNG or JPEG up to 2 MiB and 2048 pixels
 per side. An APK can supply the initial icon automatically; manual icon choices take precedence.
+Projects without an icon show the first letter of their display name (A–Z, case-insensitive).
+Names that start with anything else use the folder-plus icon.
 
 ## Keep one rolling release with GitHub Actions
 

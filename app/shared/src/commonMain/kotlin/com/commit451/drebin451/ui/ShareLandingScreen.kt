@@ -111,6 +111,7 @@ private fun ShareInvitation(target: ShareTarget, preview: AppSharePreview) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         AppIcon(
             imageUrl = if (preview.hasIcon) Api.shareIconUrl(target.shareId) else "",
+            projectName = preview.label,
             contentDescription = null,
             size = 64.dp,
             sharePreview = true,

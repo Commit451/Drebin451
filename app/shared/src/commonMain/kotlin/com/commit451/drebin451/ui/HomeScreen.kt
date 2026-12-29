@@ -361,6 +361,7 @@ private fun AppCard(
         ) {
             AppIcon(
                 imageUrl = app.imageUrl,
+                projectName = app.displayName,
                 contentDescription = null,
                 size = 56.dp,
             )

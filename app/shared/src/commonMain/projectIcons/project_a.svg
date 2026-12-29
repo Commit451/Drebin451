@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100">
+  <title>Drebin451 project: A</title>
+  <defs>
+    <linearGradient id="d451-a-a-body" gradientUnits="userSpaceOnUse" x1="22" y1="18" x2="67" y2="83">
+      <stop offset="0" stop-color="#B4E93E"/>
+      <stop offset="0.5" stop-color="#60E7AC"/>
+      <stop offset="1" stop-color="#33CFF2"/>
+    </linearGradient>
+  </defs>
+  <path fill="#0D191C" d="M25 0H75C88.807 0 100 11.193 100 25V75C100 88.807 88.807 100 75 100H25C11.193 100 0 88.807 0 75V25C0 11.193 11.193 0 25 0Z"/>
+  <path fill="url(#d451-a-a-body)" d="M13 82 36 18H64L87 82H65L62 72H38L35 82ZM42.5 56H57.5L50 32Z"/>
+</svg>

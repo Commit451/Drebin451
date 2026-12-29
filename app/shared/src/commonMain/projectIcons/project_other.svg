@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100">
+  <title>Drebin451 project: folder</title>
+  <defs>
+    <linearGradient id="d451-a-folder-body" gradientUnits="userSpaceOnUse" x1="22" y1="18" x2="67" y2="83">
+      <stop offset="0" stop-color="#B4E93E"/>
+      <stop offset="0.5" stop-color="#60E7AC"/>
+      <stop offset="1" stop-color="#33CFF2"/>
+    </linearGradient>
+    <linearGradient id="d451-a-folder-plus" gradientUnits="userSpaceOnUse" x1="28.58" y1="34" x2="35.42" y2="72">
+      <stop offset="0" stop-color="#33CFF2"/>
+      <stop offset="0.5" stop-color="#5EE6AE"/>
+      <stop offset="1" stop-color="#B0E944"/>
+    </linearGradient>
+  </defs>
+  <path fill="#0D191C" d="M25 0H75C88.807 0 100 11.193 100 25V75C100 88.807 88.807 100 75 100H25C11.193 100 0 88.807 0 75V25C0 11.193 11.193 0 25 0Z"/>
+  <path fill="url(#d451-a-folder-body)" d="M16 60H25V74.5H39V60H53.5V46H39V40H84V74Q84 81 77 81H23Q16 81 16 74V60ZM16 26Q16 19 23 19H43L52 28H77Q84 28 84 35V36H39V31.5H25V36H16ZM16 40H25V46H16Z"/>
+  <path fill="url(#d451-a-folder-plus)" d="M27.5 34H36.5V48.5H51V57.5H36.5V72H27.5V57.5H13V48.5H27.5Z"/>
+</svg>

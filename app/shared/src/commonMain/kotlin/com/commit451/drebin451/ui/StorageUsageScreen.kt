@@ -218,6 +218,7 @@ private fun AppUsageCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(
                     imageUrl = usage.app.imageUrl,
+                    projectName = label,
                     contentDescription = null,
                     size = 40.dp,
                 )
