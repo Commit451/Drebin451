@@ -31,7 +31,7 @@ class Drebin451Application : Application() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
             NotificationChannels.APP_UPDATES,
-            "App updates",
+            "Project releases",
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
             description = "New releases of projects you follow"
