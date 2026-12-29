@@ -75,8 +75,8 @@ fun HomeScreen() {
     val user by UserManager.user.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val launchPicker = rememberApkPicker { picked -> picked?.let { vm.upload(it) } }
-    val tabPreference = rememberHomeTabPreference() ?: return
-    val selectedTab = tabPreference.selected
+    val preferences = rememberHomePreferences() ?: return
+    val selectedTab = preferences.selectedTab
 
     // Hoisted above the loading/empty branches so swapping content never discards scroll state.
     val yoursListState = rememberLazyListState()
@@ -147,7 +147,7 @@ fun HomeScreen() {
             NavigationBar(containerColor = DrebinNavigationBarContainerColor()) {
                 NavigationBarItem(
                     selected = selectedTab == HomeTab.Yours,
-                    onClick = { tabPreference.save(HomeTab.Yours) },
+                    onClick = { preferences.selectTab(HomeTab.Yours) },
                     icon = { Icon(Icons.Filled.Home, contentDescription = null) },
                     label = { Text("Yours") },
                     colors = NavigationBarItemDefaults.colors(
@@ -158,7 +158,7 @@ fun HomeScreen() {
                 )
                 NavigationBarItem(
                     selected = selectedTab == HomeTab.Shared,
-                    onClick = { tabPreference.save(HomeTab.Shared) },
+                    onClick = { preferences.selectTab(HomeTab.Shared) },
                     icon = { Icon(Icons.Filled.Share, contentDescription = null) },
                     label = { Text("Shared") },
                     colors = NavigationBarItemDefaults.colors(
@@ -191,7 +191,7 @@ fun HomeScreen() {
                 if (selectedTab == HomeTab.Yours) yoursListState else sharedListState
             val storageWarningStatus = state.storageStatus.takeIf {
                 selectedTab == HomeTab.Yours &&
-                        shouldShowStorageLimitWarning(it, dismissed = state.storageWarningDismissed)
+                        shouldShowStorageLimitWarning(it, dismissed = preferences.storageWarningDismissed)
             }
             val nextPageToken =
                 if (selectedTab == HomeTab.Yours) state.nextPageToken else state.sharedNextPageToken
@@ -224,7 +224,7 @@ fun HomeScreen() {
                                         status = status,
                                         modifier = Modifier.fillMaxWidth(),
                                         onUpgrade = { navigator.push(SubscriptionRoute) },
-                                        onDismiss = vm::dismissStorageWarning,
+                                        onDismiss = preferences::dismissStorageWarning,
                                     )
                                 }
                             }

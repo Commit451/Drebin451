@@ -14,54 +14,44 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class HomeTabPreferenceTest {
+class HomePreferencesTest {
     @Test
     fun eachLaunchRestoresTheLastSelectionInBothDirections() = runTest {
         val store = InMemoryStore()
-        val first = loadHomeTabPreference(store, this)
-        assertEquals(HomeTab.Yours, first.selected)
-        first.save(HomeTab.Shared)
+        val first = loadHomePreferences(store, InMemoryStore(), this)
+        assertEquals(HomeTab.Yours, first.selectedTab)
+        first.selectTab(HomeTab.Shared)
 
-        val second = loadHomeTabPreference(store, this)
-        assertEquals(HomeTab.Shared, second.selected)
-        second.save(HomeTab.Yours)
-        assertEquals(HomeTab.Yours, loadHomeTabPreference(store, this).selected)
+        val second = loadHomePreferences(store, InMemoryStore(), this)
+        assertEquals(HomeTab.Shared, second.selectedTab)
+        second.selectTab(HomeTab.Yours)
+        assertEquals(HomeTab.Yours, loadHomePreferences(store, InMemoryStore(), this).selectedTab)
     }
 
     @Test
     fun unknownSelectionFallsBackToYoursWithoutWritingOnLaunch() = runTest {
         val store = InMemoryStore(preferencesOf(HOME_TAB_KEY to "unknown"))
-        assertEquals(HomeTab.Yours, loadHomeTabPreference(store, this).selected)
+        assertEquals(HomeTab.Yours, loadHomePreferences(store, InMemoryStore(), this).selectedTab)
         assertEquals("unknown", store.data.value[HOME_TAB_KEY])
     }
 
     @Test
-    fun legacyTabIsImportedOnlyOnceAndClearedAfterCommit() = runTest {
-        var legacy: String? = "shared"
-        val migration = LegacyHomeTabMigration(read = { legacy }, clear = { legacy = null })
-        assertTrue(migration.shouldMigrate(emptyPreferences()))
-        val imported = migration.migrate(emptyPreferences())
-        assertEquals("shared", imported[HOME_TAB_KEY])
-        assertEquals("shared", legacy)
-        migration.cleanUp()
-        assertNull(legacy)
-        assertFalse(migration.shouldMigrate(imported))
-    }
+    fun dismissalPersistsIndependentlyOfTheLastTab() = runTest {
+        val tabs = InMemoryStore()
+        val warnings = InMemoryStore()
+        val first = loadHomePreferences(tabs, warnings, this)
+        assertFalse(first.storageWarningDismissed)
+        first.selectTab(HomeTab.Shared)
+        first.dismissStorageWarning()
+        assertTrue(first.storageWarningDismissed)
 
-    @Test
-    fun staleLegacyDataCannotOverwriteAnExistingSelection() = runTest {
-        val current = preferencesOf(HOME_TAB_KEY to "yours")
-        val migration = LegacyHomeTabMigration(read = { "shared" }, clear = {})
-        assertEquals(current, migration.migrate(current))
-    }
-
-    @Test
-    fun malformedLegacySelectionIsNotImported() = runTest {
-        val migration = LegacyHomeTabMigration(read = { "unknown" }, clear = {})
-        assertEquals(emptyPreferences(), migration.migrate(emptyPreferences()))
+        val second = loadHomePreferences(tabs, warnings, this)
+        assertTrue(second.storageWarningDismissed)
+        assertEquals(HomeTab.Shared, second.selectedTab)
+        second.selectTab(HomeTab.Yours)
+        assertTrue(loadHomePreferences(tabs, warnings, this).storageWarningDismissed)
     }
 
     @Test
@@ -71,30 +61,30 @@ class HomeTabPreferenceTest {
             override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
                 error("Unexpected write")
         }
-        assertFailsWith<CancellationException> { loadHomeTabPreference(store, this) }
+        assertFailsWith<CancellationException> { loadHomePreferences(store, InMemoryStore(), this) }
     }
 
     @Test
-    fun invalidLegacyValueFallsBackToYoursAndCanBeReplaced() = runTest {
-        val legacy = preferencesOf(booleanPreferencesKey("selected-tab") to true)
-        val store = InMemoryStore(legacy)
-        val preference = loadHomeTabPreference(store, this)
-        assertEquals(HomeTab.Yours, preference.selected)
-        preference.save(HomeTab.Shared)
-        assertEquals(HomeTab.Shared, loadHomeTabPreference(store, this).selected)
+    fun wrongKeyTypeFallsBackToYoursAndCanBeReplaced() = runTest {
+        val invalid = preferencesOf(booleanPreferencesKey("selected-tab") to true)
+        val store = InMemoryStore(invalid)
+        val preference = loadHomePreferences(store, InMemoryStore(), this)
+        assertEquals(HomeTab.Yours, preference.selectedTab)
+        preference.selectTab(HomeTab.Shared)
+        assertEquals(HomeTab.Shared, loadHomePreferences(store, InMemoryStore(), this).selectedTab)
     }
 
     @Test
     fun selectionIsPublishedOnlyWhenTheWriteCompletes() = runTest {
         val disk = CompletableDeferred<Unit>()
         val store = InMemoryStore { disk.await() }
-        val preference = loadHomeTabPreference(store, this)
-        preference.save(HomeTab.Shared)
-        assertEquals(HomeTab.Yours, preference.selected)
+        val preference = loadHomePreferences(store, InMemoryStore(), this)
+        preference.selectTab(HomeTab.Shared)
+        assertEquals(HomeTab.Yours, preference.selectedTab)
         disk.complete(Unit)
         testScheduler.runCurrent()
-        assertEquals(HomeTab.Shared, preference.selected)
-        assertEquals(HomeTab.Shared, loadHomeTabPreference(store, this).selected)
+        assertEquals(HomeTab.Shared, preference.selectedTab)
+        assertEquals(HomeTab.Shared, loadHomePreferences(store, InMemoryStore(), this).selectedTab)
     }
 
     @Test
@@ -107,14 +97,14 @@ class HomeTabPreferenceTest {
                 firstWrite.await()
             }
         }
-        val preference = loadHomeTabPreference(store, this)
-        preference.save(HomeTab.Shared)
-        preference.save(HomeTab.Yours)
+        val preference = loadHomePreferences(store, InMemoryStore(), this)
+        preference.selectTab(HomeTab.Shared)
+        preference.selectTab(HomeTab.Yours)
         firstWrite.complete(Unit)
         testScheduler.runCurrent()
 
-        assertEquals(HomeTab.Yours, preference.selected)
-        assertEquals(HomeTab.Yours, loadHomeTabPreference(store, this).selected)
+        assertEquals(HomeTab.Yours, preference.selectedTab)
+        assertEquals(HomeTab.Yours, loadHomePreferences(store, InMemoryStore(), this).selectedTab)
     }
 
     @Test
@@ -126,10 +116,12 @@ class HomeTabPreferenceTest {
             override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
                 throw Throwable("Browser quota exceeded")
         }
-        val preference = loadHomeTabPreference(store, this)
-        assertEquals(HomeTab.Yours, preference.selected)
-        preference.save(HomeTab.Shared)
-        assertEquals(HomeTab.Shared, preference.selected)
+        val preference = loadHomePreferences(store, store, this)
+        assertEquals(HomeTab.Yours, preference.selectedTab)
+        preference.selectTab(HomeTab.Shared)
+        assertEquals(HomeTab.Shared, preference.selectedTab)
+        preference.dismissStorageWarning()
+        assertTrue(preference.storageWarningDismissed)
     }
 
     private class InMemoryStore(

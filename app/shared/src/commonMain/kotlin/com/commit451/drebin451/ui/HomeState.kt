@@ -17,7 +17,6 @@ data class HomeState(
     val uploading: Boolean = false,
     val deletingSharedAppIds: Set<String> = emptySet(),
     val storageStatus: StorageStatus? = null,
-    val storageWarningDismissed: Boolean = false,
     val message: String? = null,
     val storageLimitUploadDialogMessage: String? = null,
     // Set after the first upload creates a brand-new app; the screen asks whether to follow it.

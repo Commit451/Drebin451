@@ -130,13 +130,11 @@ kotlin {
             implementation(libs.firebase.auth.gitlive)
             // FCM: subscribe/unsubscribe to an app's update topic when following.
             implementation(libs.firebase.messaging)
-            // The Android artifact adds SharedPreferencesMigration to the common DataStore API.
-            implementation(libs.androidx.datastore.preferences)
             implementation(libs.kmpauth.google)
         }
         commonMain.dependencies {
             api(projects.core)
-            implementation("androidx.datastore:datastore-preferences-core:${libs.versions.androidx.datastore.get()}")
+            implementation(libs.androidx.datastore.preferences.core)
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
@@ -172,8 +170,6 @@ kotlin {
             dependencies {
                 implementation(libs.firebase.auth.gitlive)
                 implementation(libs.ktor.client.js)
-                // Use the same browser bindings as DataStore for the legacy key migration.
-                implementation("org.jetbrains.kotlinx:kotlinx-browser:0.5.0")
             }
         }
     }

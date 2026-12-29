@@ -11,17 +11,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsClient
-import androidx.core.content.edit
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.commit451.drebin451.appinfo.AppBuildInfo
 import com.commit451.drebin451.auth.initializeAuth
 import com.commit451.drebin451.push.PushData
 import com.commit451.drebin451.push.SelfUpdateNotifications
 import com.commit451.drebin451.share.DeepLink
-import com.commit451.drebin451.share.InstallHandoff
 import com.commit451.drebin451.share.PendingDeepLink
 import com.commit451.drebin451.share.ShareInstall
 import com.commit451.drebin451.share.ShareLinks
+import kotlinx.coroutines.launch
 
 internal val androidBuildInfo = AppBuildInfo(
     versionName = BuildConfig.VERSION_NAME,
@@ -31,13 +33,7 @@ internal val androidBuildInfo = AppBuildInfo(
 
 class MainActivity : ComponentActivity() {
     private val updates = SelfUpdateNotifications(this)
-    private val installHandoff by lazy {
-        val prefs = applicationContext.getSharedPreferences("share-install", MODE_PRIVATE)
-        InstallHandoff(
-            read = { prefs.getString("state", null) },
-            write = { state -> prefs.edit { putString("state", state) } },
-        )
-    }
+    private val installHandoff get() = (application as Drebin451Application).installHandoff
     private val installTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
         val callback = if (result.resultCode == AuthTabIntent.RESULT_OK) result.resultUri else null
         installHandoff.receive(callback?.toString())
@@ -66,7 +62,11 @@ class MainActivity : ComponentActivity() {
             clearDeepLinkIntent()
         } else {
             val shareLaunch = BuildConfig.SHARE_INSTALL && intent.action == Intent.ACTION_MAIN
-            if (installHandoff.begin(eligible = shareLaunch)) checkInstallShare()
+            lifecycleScope.launch {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    if (installHandoff.begin(eligible = shareLaunch)) checkInstallShare()
+                }
+            }
         }
 
         setContent {

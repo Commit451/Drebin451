@@ -11,8 +11,6 @@ import com.commit451.drebin451.follow.isPushSupported
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.PaginatedResponse
-import com.commit451.drebin451.storagewarning.dismissStorageLimitWarning
-import com.commit451.drebin451.storagewarning.isStorageLimitWarningDismissed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,27 +53,13 @@ class HomeViewModel : ViewModel() {
 
     fun checkStorageStatus(showErrors: Boolean = false) {
         viewModelScope.launch {
-            val dismissed = runCatching { isStorageLimitWarningDismissed() }
-                .getOrDefault(_state.value.storageWarningDismissed)
             runCatching { Api.storageStatus() }
-                .onSuccess { status ->
-                    _state.update {
-                        it.copy(storageStatus = status, storageWarningDismissed = dismissed)
-                    }
-                }
+                .onSuccess { status -> _state.update { it.copy(storageStatus = status) } }
                 .onFailure { t ->
-                    _state.update { it.copy(storageWarningDismissed = dismissed) }
                     if (showErrors) {
                         _state.update { it.copy(message = t.message ?: "Failed to check storage") }
                     }
                 }
-        }
-    }
-
-    fun dismissStorageWarning() {
-        viewModelScope.launch {
-            runCatching { dismissStorageLimitWarning() }
-            _state.update { it.copy(storageWarningDismissed = true) }
         }
     }
 
