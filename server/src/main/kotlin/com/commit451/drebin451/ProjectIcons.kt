@@ -4,6 +4,7 @@ import com.commit451.drebin451.firebase.Firebasis
 import com.commit451.drebin451.firebase.ProjectForbidden
 import com.commit451.drebin451.firebase.ProjectIcon
 import com.commit451.drebin451.firebase.ProjectNotFound
+import com.commit451.drebin451.firebase.projectIconPath
 import com.commit451.drebin451.firebase.requireUser
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.BuildFiles
@@ -72,7 +73,7 @@ internal fun normalizedIcon(bytes: ByteArray): ByteArray {
 
 internal fun newProjectIcon(baseUrl: String, appId: String, uid: String): ProjectIcon {
     val key = UUID.randomUUID().toString()
-    return ProjectIcon(appIconUrl(baseUrl, "v1", appId, key), "icons/$uid/$key")
+    return ProjectIcon(appIconUrl(baseUrl, "v1", appId, key), projectIconPath(uid, key))
 }
 
 private suspend fun RoutingContext.ownedProject(): App? {

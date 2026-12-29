@@ -10,6 +10,6 @@ internal class PickedFile(
     internal val sourceId: String,
     private val onRelease: () -> Unit = {},
 ) : AutoCloseable {
-    /** Also aborts an in-progress browser fetch, without suspending inside a cancelled coroutine. */
+    /** Drop the browser File reference; Android document URIs hold no open stream. */
     override fun close() = onRelease()
 }

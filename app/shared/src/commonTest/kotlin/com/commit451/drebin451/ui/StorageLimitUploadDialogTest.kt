@@ -16,7 +16,7 @@ class StorageLimitUploadDialogTest {
         )
 
         assertEquals(
-            "Your file couldn't be uploaded because your account is out of storage. Upgrade your plan to add more space, then try uploading again.",
+            "There isn't enough storage for these files. Remove older releases or upgrade your plan, then try again.",
             uploadStorageLimitDialogMessage(error),
         )
     }
@@ -29,7 +29,7 @@ class StorageLimitUploadDialogTest {
         )
 
         assertEquals(
-            "Your file couldn't be uploaded because your account is out of storage. Upgrade your plan to add more space, then try uploading again.",
+            "There isn't enough storage for these files. Remove older releases or upgrade your plan, then try again.",
             uploadStorageLimitDialogMessage(error),
         )
     }
@@ -38,7 +38,7 @@ class StorageLimitUploadDialogTest {
     fun uploadStorageLimitDialogMessage_ignoresOtherUploadFailures() {
         val error = HttpException(
             statusCode = HttpStatusCode.BadRequest,
-            message = "Not a valid APK",
+            message = "Invalid filename",
         )
 
         assertNull(uploadStorageLimitDialogMessage(error))

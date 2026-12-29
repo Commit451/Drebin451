@@ -2,9 +2,10 @@ package com.commit451.drebin451.file
 
 import android.content.ContentResolver
 import android.net.Uri
+import com.commit451.drebin451.model.BuildFiles
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -13,8 +14,11 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.HttpRetryException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 private const val MAX_RESPONSE_BYTES = 1024 * 1024
 private lateinit var fileContentResolver: ContentResolver
@@ -23,58 +27,129 @@ internal fun initializeFileUpload(contentResolver: ContentResolver) {
     fileContentResolver = contentResolver
 }
 
-internal actual suspend fun uploadPickedFile(
-    picked: PickedFile,
-    uploadUrl: String,
-    bearerToken: String,
-    headers: Map<String, String>,
-    maxBytes: Long,
-): PlatformUploadResponse = coroutineScope {
-    val connection = URL(uploadUrl).openConnection() as HttpURLConnection
-    // This sibling reacts to parent cancellation even while blocking URLConnection I/O is in progress.
-    val cancellationWatcher = launch(Dispatchers.IO) {
-        try {
-            awaitCancellation()
-        } finally {
-            connection.disconnect()
+/** Header bytes are encoded once, so UTF-8 filenames count exactly as many bytes as we write. */
+internal class StreamingUpload(body: UploadBody) {
+    private class Part(val prefix: ByteArray, val file: PickedFile, val limit: Long)
+
+    val contentType: String
+    val contentLength: Long?
+    private val parts: List<Part>
+    private val ending: ByteArray
+
+    init {
+        when (body) {
+            is UploadBody.Icon -> {
+                contentType = BINARY_CONTENT_TYPE
+                parts = listOf(Part(byteArrayOf(), body.file, BuildFiles.MAX_ICON_BYTES))
+                ending = byteArrayOf()
+            }
+            is UploadBody.Release -> {
+                val boundary = UUID.randomUUID().toString()
+                contentType = "multipart/form-data; boundary=$boundary"
+                val fields = buildString {
+                    body.fields.forEach { (name, value) ->
+                        append("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n")
+                    }
+                }
+                parts = body.files.mapIndexed { index, file ->
+                    require(BuildFiles.isValidFileName(file.fileName)) { "Invalid filename." }
+                    val prefix = buildString {
+                        append(if (index == 0) fields else "\r\n")
+                        append("--$boundary\r\nContent-Disposition: form-data; name=\"files\"; ")
+                        append("filename=\"${file.fileName}\"\r\nContent-Type: $BINARY_CONTENT_TYPE\r\n\r\n")
+                    }
+                    Part(prefix.encodeToByteArray(), file, BuildFiles.MAX_FILE_SIZE_BYTES)
+                }
+                ending = "\r\n--$boundary--\r\n".encodeToByteArray()
+            }
+        }
+        contentLength = if (parts.any { it.file.sizeBytes < 0 }) null else {
+            parts.sumOf { it.prefix.size + it.file.sizeBytes } + ending.size
         }
     }
 
+    suspend fun writeTo(output: OutputStream, open: (PickedFile) -> InputStream) {
+        for (part in parts) {
+            currentCoroutineContext().ensureActive()
+            output.write(part.prefix)
+            open(part.file).use { it.sendFileTo(output, part.file.sizeBytes, part.limit) }
+        }
+        currentCoroutineContext().ensureActive()
+        output.write(ending)
+    }
+}
+
+internal actual suspend fun uploadFiles(
+    body: UploadBody,
+    uploadUrl: String,
+    bearerToken: String,
+): PlatformUploadResponse {
+    val connection = URL(uploadUrl).openConnection() as HttpURLConnection
+    return connection.postUpload(StreamingUpload(body), bearerToken) { picked ->
+        fileContentResolver.openInputStream(Uri.parse(picked.sourceId))
+            ?: throw IllegalArgumentException("Could not open ${picked.fileName}.")
+    }
+}
+
+internal suspend fun HttpURLConnection.postUpload(
+    upload: StreamingUpload,
+    bearerToken: String,
+    open: (PickedFile) -> InputStream,
+): PlatformUploadResponse = coroutineScope {
+    val activeSource = AtomicReference<InputStream?>()
+    // Closing both ends also unblocks a cloud-backed document provider stuck in read().
+    val cancellationWatcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+        try {
+            awaitCancellation()
+        } finally {
+            try {
+                activeSource.getAndSet(null)?.close()
+            } catch (_: Exception) {
+                // A provider may already have closed the pipe. Still disconnect the request.
+            }
+            disconnect()
+        }
+    }
     try {
         withContext(Dispatchers.IO) {
-            connection.requestMethod = "POST"
-            connection.doOutput = true
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 30_000
-            connection.readTimeout = 3_600_000
-            if (picked.sizeBytes > 0) {
-                connection.setFixedLengthStreamingMode(picked.sizeBytes)
+            requestMethod = "POST"
+            doOutput = true
+            instanceFollowRedirects = false
+            connectTimeout = 30_000
+            readTimeout = 3_600_000
+            val length = upload.contentLength
+            if (length != null) {
+                setFixedLengthStreamingMode(length)
             } else {
-                connection.setChunkedStreamingMode(256 * 1024)
+                setChunkedStreamingMode(256 * 1024)
             }
-            connection.setRequestProperty("Authorization", "Bearer $bearerToken")
-            headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+            setRequestProperty("Authorization", "Bearer $bearerToken")
+            setRequestProperty("Content-Type", upload.contentType)
 
-            val input = fileContentResolver.openInputStream(Uri.parse(picked.sourceId))
-                ?: throw IllegalArgumentException("Could not open the selected file.")
-            input.use {
-                val output = connection.outputStream.buffered(256 * 1024)
-                // Closing a chunked stream signals a successful end-of-body. On a provider error,
-                // cancellation or size violation disconnect instead of publishing a partial file.
-                input.sendFileTo(output, picked.sizeBytes, maxBytes)
-                output.close()
+            val output = outputStream.buffered(256 * 1024)
+            // Only finish a complete body. A failed or cancelled provider never writes the closing
+            // boundary; disconnect instead of ending a chunked request with partial content.
+            try {
+                upload.writeTo(output) { picked -> open(picked).also(activeSource::set) }
+            } finally {
+                activeSource.set(null)
             }
+            output.close()
 
-            val statusCode = connection.responseCode
-            val responseStream = if (statusCode >= 400) connection.errorStream else connection.inputStream
+            val status = responseCode
+            val responseStream = if (status >= 400) errorStream else inputStream
             PlatformUploadResponse(
-                statusCode = statusCode,
+                statusCode = status,
                 body = responseStream?.use { it.readUtf8Limited(MAX_RESPONSE_BYTES) }.orEmpty(),
             )
         }
+    } catch (challenge: HttpRetryException) {
+        // A streaming URLConnection cannot replay the body on its own. Let withTransferAuth reopen
+        // the same handles with a fresh token, never forward a bearer token to a redirect.
+        if (challenge.responseCode() != HttpURLConnection.HTTP_UNAUTHORIZED) throw challenge
+        PlatformUploadResponse(HttpURLConnection.HTTP_UNAUTHORIZED, "Sign in to transfer files.")
     } finally {
-        cancellationWatcher.cancelAndJoin()
-        connection.disconnect()
+        cancellationWatcher.cancel()
     }
 }
 

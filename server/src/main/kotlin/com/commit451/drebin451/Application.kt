@@ -15,7 +15,6 @@ import com.commit451.drebin451.model.ApiKey
 import com.commit451.drebin451.model.ApiKeyCreated
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppSharePreview
-import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.BatchDeleteVersionsRequest
 import com.commit451.drebin451.model.BatchDeleteVersionsResponse
 import com.commit451.drebin451.model.BillingPrice
@@ -24,7 +23,6 @@ import com.commit451.drebin451.model.PasswordResetRequest
 import com.commit451.drebin451.model.PlanIds
 import com.commit451.drebin451.model.PlanLimits
 import com.commit451.drebin451.model.VersionNote
-import com.commit451.drebin451.model.isApk
 import com.commit451.drebin451.model.storageStatus
 import com.commit451.drebin451.storage.StoredObject
 import com.commit451.drebin451.stripe.StripeBilling
@@ -52,7 +50,6 @@ import io.ktor.server.request.receiveText
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
-import io.ktor.server.response.respondBytesWriter
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
@@ -60,8 +57,7 @@ import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.routing
-import io.ktor.utils.io.readRemaining
-import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.readByteArray
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
@@ -69,8 +65,6 @@ import java.util.UUID
 
 /** Upper bound on the free-text note stored per upload, to keep version rows small. */
 internal const val MAX_NOTE_LENGTH = 2000
-internal const val MAX_MULTIPART_PARTS = 2
-internal const val LEGACY_MULTIPART_MAX_REQUEST_BYTES = 40L * 1024 * 1024
 
 internal const val STORAGE_QUOTA_EXCEEDED_ERROR_MESSAGE =
     "Storage limit exceeded, please update your plan to continue uploading"
@@ -101,7 +95,11 @@ internal fun isAuthorizedCronSecret(presented: String?, configured: String?): Bo
     )
 }
 
-internal fun normalizeVersionNote(note: String): String = note.trim().take(MAX_NOTE_LENGTH)
+internal fun normalizeVersionNote(note: String): String {
+    val text = note.trim()
+    return if (text.codePointCount(0, text.length) <= MAX_NOTE_LENGTH) text
+    else text.substring(0, text.offsetByCodePoints(0, MAX_NOTE_LENGTH))
+}
 
 internal fun normalizedBatchVersionIds(versionIds: List<String>): List<String> {
     require(versionIds.isNotEmpty()) { "Select at least one build to delete." }
@@ -113,20 +111,8 @@ internal fun normalizedBatchVersionIds(versionIds: List<String>): List<String> {
     return normalized.distinct()
 }
 
-internal fun newVersionPushBody(
-    versionName: String,
-    versionCode: Long,
-    note: String,
-    apk: Boolean = true,
-): String {
-    val versionLabel = if (!apk) {
-        versionName
-    } else if (versionName.isNotBlank()) {
-        "Version $versionName ($versionCode)"
-    } else {
-        "Build $versionCode"
-    }
-    val base = "$versionLabel is available"
+internal fun newVersionPushBody(versionName: String, note: String): String {
+    val base = "${versionName.ifBlank { "A new release" }} is available"
     val normalizedNote = normalizeVersionNote(note)
     return if (normalizedNote.isBlank()) base else "$base\n$normalizedNote"
 }
@@ -179,7 +165,6 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
         allowHeader(HttpHeaders.Authorization)
         allowHeader(HttpHeaders.ContentType)
         allowHeader(ApiKeyHeader)
-        buildHeaders.forEach { allowHeader(it) }
         exposeHeader(UPLOAD_POLICY)
         allowNonSimpleContentTypes = true
         allowMethod(HttpMethod.Options)
@@ -366,7 +351,7 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
             }
         }
 
-        // The caller's own apps — one entry per applicationId, newest-updated first, paged 10 at a time by default.
+        // The caller's own apps — one entry per project ID, most recently updated first, paged 10 at a time by default.
         get("/$prefix/apps") {
             val auth = requireUser() ?: return@get
             call.respond(
@@ -446,8 +431,8 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
             }
         }
 
-        // An app's uploaded versions, newest-updated first, paged 10 at a time by default (auth).
-        get("/$prefix/apps/{id}/versions") {
+        // A project's releases, newest publication first, paged 10 at a time by default (auth).
+        get("/$prefix/apps/{id}/releases") {
             val auth = requireUser() ?: return@get
             val id = call.parameters["id"] ?: throw IllegalArgumentException("Missing id")
             when (val app = Firebasis.getApp(id)) {
@@ -467,7 +452,7 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
         }
 
         // Single release/version detail (auth; owner or added-to-Shared only).
-        get("/$prefix/apps/{appId}/versions/{versionId}") {
+        get("/$prefix/apps/{appId}/releases/{versionId}") {
             val auth = requireUser() ?: return@get
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val versionId =
@@ -488,7 +473,7 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
 
         // Fetch only the note for a specific uploaded version. The full version list already includes
         // this field; this small endpoint is for automation that wants just the note.
-        get("/$prefix/apps/{appId}/versions/{versionId}/note") {
+        get("/$prefix/apps/{appId}/releases/{versionId}/note") {
             val auth = requireUser() ?: return@get
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val versionId =
@@ -510,7 +495,7 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
 
         // Edit the free-text note on a version (owner only). This deliberately leaves updatedAt and
         // parent app aggregates unchanged so editing notes doesn't reorder builds.
-        patch("/$prefix/apps/{appId}/versions/{versionId}/note") {
+        patch("/$prefix/apps/{appId}/releases/{versionId}/note") {
             val auth = requireUser() ?: return@patch
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val versionId =
@@ -529,7 +514,7 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
         }
 
         // Delete/clear the free-text note on a version without deleting the file itself (owner only).
-        delete("/$prefix/apps/{appId}/versions/{versionId}/note") {
+        delete("/$prefix/apps/{appId}/releases/{versionId}/note") {
             val auth = requireUser() ?: return@delete
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val versionId =
@@ -557,7 +542,7 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
         }
 
         // Delete up to 100 uploaded versions in one server-side transaction (owner only).
-        post("/$prefix/apps/{appId}/versions/batch-delete") {
+        post("/$prefix/apps/{appId}/releases/batch-delete") {
             val auth = requireUser() ?: return@post
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val request = call.receive<BatchDeleteVersionsRequest>()
@@ -575,7 +560,7 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
         }
 
         // Delete a single uploaded version (owner only).
-        delete("/$prefix/apps/{appId}/versions/{versionId}") {
+        delete("/$prefix/apps/{appId}/releases/{versionId}") {
             val auth = requireUser() ?: return@delete
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val versionId =
@@ -587,35 +572,7 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
             }
         }
 
-        // Authenticated download of a specific version. The UI uses this internally for installs;
-        // public sharing stays app-level via /app/{shareId}, not a direct file URL.
-        get("/$prefix/apps/{appId}/versions/{versionId}/download") {
-            val auth = requireUser() ?: return@get
-            val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
-            val versionId =
-                call.parameters["versionId"] ?: throw IllegalArgumentException("Missing versionId")
-            val app = Firebasis.getApp(appId) ?: run {
-                call.respond(HttpStatusCode.NotFound)
-                return@get
-            }
-            if (!Firebasis.canAccessApp(auth.uid, app)) {
-                call.respond(HttpStatusCode.Forbidden)
-                return@get
-            }
-            val version = Firebasis.getVersion(appId, versionId) ?: run {
-                call.respond(HttpStatusCode.NotFound)
-                return@get
-            }
-            val size = Firebasis.blobSize(version.storagePath) ?: return@get call.respond(HttpStatusCode.NotFound)
-            val name = version.fileName.substringAfterLast('/').substringAfterLast('\\').ifBlank { "download" }
-            call.response.header(HttpHeaders.ContentDisposition, downloadDisposition(name))
-            call.response.header(HttpHeaders.CacheControl, "private, no-store")
-            call.response.header("X-Content-Type-Options", "nosniff")
-            val type = if (version.isApk) ContentType.parse(AppVersion.CONTENT_TYPE_APK) else ContentType.Application.OctetStream
-            call.respondBytesWriter(contentType = type, contentLength = size) {
-                Firebasis.streamBlob(version.storagePath) { chunk -> writeFully(chunk) }
-            }
-        }
+        releaseFileRoutes()
 
         // App.imageUrl includes a fresh cache key for each new project icon.
         get("/$prefix/apps/{id}/icon") {
@@ -625,7 +582,7 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
                 return@get
             }
             if (app.imageUrl.isBlank()) return@get call.respond(HttpStatusCode.NotFound)
-            val blob = Firebasis.getBlob(Firebasis.iconPath(app))
+            val blob = Firebasis.getBlob(app.iconStoragePath)
                 ?: return@get call.respond(HttpStatusCode.NotFound)
             call.response.header(HttpHeaders.CacheControl, "public, max-age=86400")
             call.response.header("X-Content-Type-Options", "nosniff")
@@ -653,7 +610,7 @@ internal fun Route.appSharePreviewRoutes(
     get("/v1/app-shares/{shareId}/icon") {
         val app = call.previewApp()?.takeIf { it.imageUrl.isNotBlank() }
             ?: return@get call.respond(HttpStatusCode.NotFound)
-        val icon = loadIcon(Firebasis.iconPath(app))
+        val icon = loadIcon(app.iconStoragePath)
             ?: return@get call.respond(HttpStatusCode.NotFound)
         call.response.header("X-Content-Type-Options", "nosniff")
         call.respondBytes(icon.bytes, ContentType.parse(icon.contentType ?: "image/png"))
@@ -730,7 +687,7 @@ private suspend fun ApplicationCall.receivePasswordResetRequest(): PasswordReset
         ?.let(::requirePasswordResetRequestSize)
 
     val bytes = receiveChannel()
-        .readRemaining(PasswordResetRequestMaxBytes + 1L)
+        .readBuffer(PasswordResetRequestMaxBytes + 1L)
         .readByteArray()
     requirePasswordResetRequestSize(bytes.size.toLong())
 

@@ -1,5 +1,7 @@
 package com.commit451.drebin451.navigation
 
+import com.commit451.drebin451.model.App
+
 internal class AppNavigator(
     private val backStack: MutableList<AppRoute>,
     private val history: AppNavigationHistory = platformAppNavigationHistory(),
@@ -48,6 +50,12 @@ internal class AppNavigator(
         return {
             if (backInterceptor === interceptor) backInterceptor = null
         }
+    }
+
+    /** A direct release link has no project below it; a history row already has one. */
+    fun openProject(app: App) {
+        val previous = backStack.getOrNull(backStack.lastIndex - 1) as? AppDetailRoute
+        if (previous?.app?.id == app.id) pop() else push(AppDetailRoute(app))
     }
 
     fun push(route: AppRoute) {

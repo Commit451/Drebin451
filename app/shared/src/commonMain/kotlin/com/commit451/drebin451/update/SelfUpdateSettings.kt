@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.commit451.drebin451.share.SelfUpdate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -12,6 +11,11 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Only a validated GitHub release can produce an update notification. Never an app share. */
+data class SelfUpdate(val version: String, val sha256: String, val tag: String = "v$version") {
+    val releaseUrl: String get() = "https://github.com/Commit451/Drebin451/releases/tag/$tag"
+}
 
 sealed interface UpdateCheckResult {
     data class Available(val update: SelfUpdate) : UpdateCheckResult

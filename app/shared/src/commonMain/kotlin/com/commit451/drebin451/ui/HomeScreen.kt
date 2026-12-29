@@ -74,7 +74,7 @@ fun HomeScreen() {
     val state by vm.state.collectAsStateWithLifecycle()
     val user by UserManager.user.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val launchPicker = rememberBuildPicker(
+    val launchPicker = rememberReleasePicker(
         knownProjects = state.apps,
         onError = vm::notify,
         onUpload = vm::upload,
@@ -178,7 +178,7 @@ fun HomeScreen() {
                 ExtendedFloatingActionButton(
                     onClick = { if (state.uploading) vm.cancelUpload() else launchPicker() },
                     icon = { Icon(if (state.uploading) Icons.Filled.Close else Icons.Filled.Add, null) },
-                    text = { Text(if (state.uploading) "Cancel upload" else "Upload file") },
+                    text = { Text(if (state.uploading) "Cancel upload" else "New release") },
                     shape = DrebinFabShape,
                     containerColor = DrebinFabContainerColor(),
                     contentColor = DrebinFabContentColor(),
@@ -316,7 +316,7 @@ fun HomeScreen() {
             onDismissRequest = { vm.notificationPromptHandled() },
             title = { Text("Enable notifications?") },
             text = {
-                Text("Would you like push notifications when new versions of \"$name\" are uploaded?")
+                Text("Would you like push notifications when new releases of \"$name\" are uploaded?")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -350,8 +350,6 @@ private fun AppCard(
     onDeleteShared: (() -> Unit)?,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val versionLabel = app.latestBuildLabel()
-    val countLabel = versionCountLabel(app.versionCount)
 
     DrebinGradientCard(
         modifier = Modifier.fillMaxWidth(),
@@ -409,7 +407,7 @@ private fun AppCard(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    app.displayId,
+                    app.projectId,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -427,7 +425,7 @@ private fun AppCard(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (app.versionCount == 0) "No versions" else "$versionLabel • $countLabel",
+                    app.releaseSummary(),
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -456,7 +454,7 @@ private fun EmptyState(tab: HomeTab, modifier: Modifier = Modifier) {
                     Text("No projects yet", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Upload a single file or ZIP to get started.",
+                        "Choose one or more files to create a release.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

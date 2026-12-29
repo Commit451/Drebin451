@@ -34,7 +34,7 @@ class Drebin451Application : Application() {
             "App updates",
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "New versions of projects you follow"
+            description = "New releases of projects you follow"
         }
         val selfUpdates = NotificationChannel(
             NotificationChannels.SELF_UPDATES,

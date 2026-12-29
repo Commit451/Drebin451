@@ -357,7 +357,7 @@ internal fun deleteAccountConfirmationText(email: String): String {
 }
 
 internal fun com.commit451.drebin451.model.User.storageUsageSummary(): String =
-    "${formatSize(storageUsedBytes)} of ${formatSize(PlanLimits.storageQuotaBytes(plan))} used"
+    "${formatSize(releaseStorageBytes)} of ${formatSize(PlanLimits.storageQuotaBytes(plan))} used"
 
 private fun com.commit451.drebin451.model.User.planSummary(): String {
     val planLabel = if (PlanLimits.normalized(plan) == PlanIds.PRO) "Pro" else "Free"

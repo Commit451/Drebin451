@@ -1,31 +1,70 @@
 package com.commit451.drebin451.ui
 
+import com.commit451.drebin451.file.PickedFile
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
+import com.commit451.drebin451.model.ReleaseFile
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ProjectPresentationTest {
-    private val project = App(applicationId = "project:arcade", ownerUserId = "me", latestVersionName = "game.exe")
+    private val project = App(id = "me:arcade", projectId = "arcade", ownerUserId = "me", versionCount = 1)
     private val build = AppVersion(
-        applicationId = project.applicationId,
-        contentType = AppVersion.CONTENT_TYPE_BINARY,
-        fileName = "arcade.dmg",
+        id = "release",
+        appId = project.id,
+        projectId = project.projectId,
+        files = listOf(ReleaseFile("desktop", "arcade.dmg", 512), ReleaseFile("mobile", "arcade.apk", 512)),
     )
 
     @Test
-    fun noAndroidPrefixesOrVersionCodesOnGenericBuilds() {
+    fun projectCountsReleasesAndEachReleaseCountsAllItsFiles() {
         assertEquals("arcade", project.displayName)
-        assertEquals("arcade", project.displayId)
         assertEquals("Arcade", project.copy(label = "Arcade").displayName)
-        assertEquals("game.exe", project.latestBuildLabel())
-        assertEquals("arcade.dmg", releaseTitle(build))
-        assertEquals("Preview", releaseTitle(build.copy(versionName = "Preview")))
+        assertEquals("1 release", project.releaseSummary())
+        assertEquals("No releases", App().releaseSummary())
+        assertEquals("3 releases • Latest: 2.0", project.copy(versionCount = 3, latestVersionName = "2.0").releaseSummary())
+        assertEquals("2 files • 1.0 KiB", build.fileSummary())
+        assertEquals("Release", releaseTitle(build))
+        val single = build.copy(files = build.files.takeLast(1))
+        assertEquals("1 file • 512 B", single.fileSummary())
+        assertEquals("arcade.apk", releaseTitle(single))
+        assertEquals("1.0", releaseTitle(build.copy(versionName = "1.0")))
         assertEquals("v1.0", releaseTitle(build.copy(versionName = "v1.0")))
-        assertEquals("v1.0 (12)", releaseTitle(AppVersion(versionName = "1.0", versionCode = 12)))
-        assertEquals("Build 12", App(latestVersionCode = 12).latestBuildLabel())
+    }
+
+    @Test
+    fun fileEditsUpdateOnlyOneRowWithoutChangingPaginationOrCount() {
+        val other = build.copy(id = "other")
+        val before = AppDetailState(project, listOf(build, other), nextPageToken = "p2")
+        val after = build.copy(files = build.files.dropLast(1))
+        assertEquals(before.copy(versions = listOf(after, other)), before.withUpdatedRelease(after))
+        assertEquals(before, before.withUpdatedRelease(after.copy(appId = "other")))
+        assertEquals(before, before.withUpdatedRelease(after.copy(id = "not-loaded")))
+    }
+
+    @Test
+    fun fileEditingRequiresOwnershipDestinationAndAnIdleScreen() {
+        val detail = ReleaseDetailState(project, build)
+        assertTrue(detail.canManage("me"))
+        assertFalse(detail.canManage("other"))
+        assertFalse(detail.copy(release = build.copy(appId = "different")).canManage("me"))
+        assertFalse(detail.copy(uploading = true).canManage("me"))
+        assertFalse(detail.copy(removing = true).canManage("me"))
+    }
+
+    @Test
+    fun quotaCoversTheSumOfNewFilesNotTheExistingRelease() {
+        val pair = listOf(PickedFile("a", 800, "1"), PickedFile("b", 224, "2"))
+        assertEquals("1.0 KiB", pair.uploadSizeLabel())
+        assertFalse(pair.exceedQuota(1024))
+        assertTrue(pair.exceedQuota(1023))
+        val mixed = pair + PickedFile("unknown", -1, "3")
+        assertEquals("At least 1.0 KiB", mixed.uploadSizeLabel())
+        assertTrue(mixed.exceedQuota(1024))
+        assertFalse(mixed.exceedQuota(1025))
+        assertEquals("Size unknown", mixed.takeLast(1).uploadSizeLabel())
     }
 
     @Test

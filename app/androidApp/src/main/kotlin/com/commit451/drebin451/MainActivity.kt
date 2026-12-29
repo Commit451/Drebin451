@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
                     PushData.appVersionDeepLink(appId, versionId)
                 }
             }
-        val target = updates.fromTap(intent) ?: DeepLink.parse(link) ?: return false
+        val target = DeepLink.parse(link) ?: return false
         installHandoff.cancel()
         PendingDeepLink.set(target)
         return true

@@ -1,101 +1,117 @@
-# Build and project API
+# Projects, releases and files
 
-Use `https://api.drebin451.com/v1` and an `X-API-Key` header from a trusted runner, or a Firebase
-bearer token from a signed-in client. An API key can change icons and delete builds. Keep it in a
-secret store, not a URL or a shared script.
+Use `https://api.drebin451.com/v1` with `X-API-Key` from trusted automation or a Firebase bearer
+token from a signed-in client. API keys can modify and delete releases. Store them as secrets,
+never in a download URL. A project belongs to one account. It has one stable share link and a
+history of releases. A release has one name, one note, one link and independently addressable files.
 
-## Upload one file
+## Publish a release
+
+Use **one** `multipart/form-data` POST to `/releases`. Send UTF-8 text fields first, then each
+file as a separate `files` part. Use HTTP/2 for large uploads. For example:
 
 ```sh
 base=https://api.drebin451.com/v1
-file=dist/MyGame.dmg
-b64() { printf '%s' "$1" | base64 | tr -d '\r\n'; }
-
-curl --http2 --fail-with-body -X POST "$base/apps" \
+curl --http2 --fail-with-body "$base/releases" \
   -H "X-API-Key: $DREBIN_API_KEY" \
-  -H 'Content-Type: application/octet-stream' \
-  -H "X-File-Name-Base64: $(b64 "$(basename "$file")")" \
-  -H 'X-Project-Id: my-game-macos' \
-  -H "X-Project-Name-Base64: $(b64 'My Game for Mac')" \
-  -H "X-Version-Name-Base64: $(b64 'Preview 2')" \
-  --upload-file "$file"
+  --form-string 'projectId=orbit' \
+  --form-string 'projectName=Orbit' \
+  --form-string 'versionName=2.0 beta' \
+  --form-string 'note=Added controller support' \
+  -F 'files=@dist/Orbit.dmg' \
+  -F 'files=@dist/Orbit.apk' \
+  -F 'files=@dist/Orbit.ipa' \
+  -F 'files=@dist/Quick start.pdf'
 ```
 
-Send raw bytes. The file must be non-empty and at most 1 GiB, subject to account quota. Use HTTP/2
-for large uploads. ZIP multiple files first: archives are one opaque build, not a list of builds.
-All `-Base64` headers use standard base64 of UTF-8 bytes.
-
-| Header | Meaning |
+| Field | Contract |
 | --- | --- |
-| `X-File-Name-Base64` | Filename, up to 255 UTF-8 bytes. Directory components are stripped and control characters neutralized. |
-| `X-Project-Id` | Case-sensitive ID unique to this account, matching `[A-Za-z0-9][A-Za-z0-9._-]{0,99}`. Reuse this ID across builds. On append it can default to a lowercase slug of the filename stem; supply it explicitly if the stem cannot form one. |
-| `X-Project-Name-Base64` | Optional display name. Defaults to the current name or the filename stem on creation. |
-| `X-Version-Name-Base64` | Optional version label. Defaults to the filename. Both labels accept up to 128 characters without controls. |
-| `X-Upload-Note-Base64` | Optional release note. Stored notes are trimmed and capped at 2,000 characters. |
-| `X-Expected-App-Id` | Optional exact `appId` from an earlier response. Fail instead of publishing to a different or missing project. |
+| `projectId` | Required, case-sensitive `[A-Za-z0-9][A-Za-z0-9._-]{0,99}`. Reuse across releases and platforms. The authenticated owner supplies the namespace. |
+| `projectName` | Optional display name. Defaults to the existing name or the project ID. |
+| `versionName` | Optional release label. Defaults to the filename for one file or `Release YYYY-MM-DD` (UTC) for several. Both labels accept up to 128 characters without control characters. |
+| `note` | Optional release notes, up to 2,000 characters. |
+| `expectedAppId` | If supplied, require this exact existing project, or reject the upload. |
+| `files` | 1–32 non-empty files, up to 1 GiB each, within account quota. Repeat the same field name. Use plain, distinct, portable UTF-8 basenames up to 255 bytes; no paths, quotes, control characters, reserved device names or case-insensitive duplicates. |
 
-APKs use `application/vnd.android.package-archive` and `X-Apk-File-Name-Base64` as before. Their
-package, version and label come from the APK, so omit the three project/version metadata headers.
-A `.apk` extension (any case) also requires successful APK parsing. All other files, including
-`.ipa`, `.exe`, `.dmg`, `.zip` and extensionless files, use the generic flow. Bounded multipart
-requests require `Content-Length` and at most 40 MiB total: one `file` part (legacy `apk` for
-APKs) plus an optional `note` field. Multiple file parts are rejected.
+The response is the full release. Save `appId`, `id` (the release ID), and `files[].id` for later
+requests. `projectId` is the user-chosen ID, not the owner-qualified `appId`. `files[]` includes
+`fileName` and `fileSizeBytes`. There is no Android package identity, version code, raw upload
+protocol or unauthenticated object URL. Files are never installed or unpacked for distribution.
+An APK can supply a missing icon; a bad or missing launcher icon does not reject a release.
 
-The response is an `AppVersion`: save its `appId` (internal project ID) and `id` (version ID).
-`applicationId` is an Android package name or `project:<id>` for other files. Do **not** include
-`project:` in `X-Project-Id`. Generic versions have `contentType: application/octet-stream`
-and no Android version code. No object path or download credential is returned.
+Repeated names for **releases** are allowed. Each normal POST publishes a new release even when
+`versionName` matches. To publish together, include all files in the same request. To extend an
+existing release, use its ID as shown below.
 
-## Keep one build or replace one version
+## Append, retain or replace
 
-Change the POST URL above. Policies apply to **this owner's resolved project only**.
-
-| URL | Effect | Successful `X-Upload-Policy` response |
+| POST URL | Effect | `X-Upload-Policy` on success |
 | --- | --- | --- |
-| `/apps` | Append; preserve history. | `append` |
-| `/apps?keepLatest=true` | Keep only the incoming build. Retires **all** previous files for this ID regardless of extension, version code or upload source. | `keep-latest` |
-| `/apps?replaceVersionId=<version UUID>` | Retire that exact build or return 404 without publishing if it is missing. | `replace` |
+| `/releases` | New release; keep history. | `append` |
+| `/releases?keepLatest=true` | New release; retire **every earlier release and its files** in this project. | `keep-latest` |
+| `/releases?replaceReleaseId=<UUID>` | Replace just that release with a new ID. | `replace` |
+| `/releases?addToReleaseId=<UUID>` | Attach one or more files without changing the release ID or order. | `add-files` |
+| `/releases?addToReleaseId=<UUID>&replaceFileId=<file UUID>` | Replace exactly one file with a new file ID. Siblings, notes and the release URL remain. | `replace-file` |
 
-Do not combine replacement modes. Both require an explicit project ID for non-APKs. Check the
-HTTP status and policy acknowledgement before assuming an older server applied the policy.
-The server stores new bytes under a unique key before committing the build, quota and retired rows
-in one transaction. Only the net storage increase needs free space. Failed validation, storage writes
-or quota checks leave the existing build intact. Old objects are deleted after commit; failed cleanup
-can be retried by storage reconciliation. In a race the last successful publish wins, not the highest
-CI run number. Serialize publishing jobs if order matters. If a response is lost, inspect history
-before retrying.
-
-Every upload creates a **new** version ID. Old release links stop working after deletion or
-replacement. Share `https://drebin451.com/app/{shareId}` to follow the project across releases.
-Find `shareId` via `GET /apps/{appId}` or **Share project**. Share links are not API credentials.
-
-## Download, delete and edit
-
-Use the exact IDs returned as `app_id` and `version_id`. Owners and users who added a share can
-list and download builds. Only owners can publish, delete, or change the project icon.
+Supply `projectId` on every POST. On file edits, omit `projectName`, `versionName` and `note`.
+The combined release must still satisfy all file limits. For example, to add the Windows build later:
 
 ```sh
-# List versions. Follow nextPageToken via ?pageToken=... until absent for the full history.
-curl --fail-with-body -H "X-API-Key: $DREBIN_API_KEY" "$base/apps/$app_id/versions"
-
-# Download to a local file; the response is always an attachment.
-curl --fail -H "X-API-Key: $DREBIN_API_KEY" \
-  "$base/apps/$app_id/versions/$version_id/download" -o MyGame.dmg
-
-# Permanently delete one build. Returns 204; the project and share link remain.
-curl --fail-with-body -X DELETE -H "X-API-Key: $DREBIN_API_KEY" \
-  "$base/apps/$app_id/versions/$version_id"
-
-# Add or replace an icon. DELETE the same icon URL to remove it.
-curl --fail-with-body -H "X-API-Key: $DREBIN_API_KEY" -H 'Content-Type: application/octet-stream' \
-  --data-binary @icon.png "$base/apps/$app_id/icon"
+curl --http2 --fail-with-body "$base/releases?addToReleaseId=$release_id" \
+  -H "X-API-Key: $DREBIN_API_KEY" --form-string 'projectId=orbit' -F 'files=@dist/Orbit.exe'
 ```
 
-For bulk deletion use `POST /apps/{appId}/versions/batch-delete` with JSON
-`{"versionIds":["<id-1>","<id-2>"]}` (up to 100 IDs). Inspect `deletedVersionIds` and
-`missingVersionIds`. Do not delete the project to refresh a build: that removes its sharing identity.
+Mutually exclusive options and invalid filenames return 400; missing targets return 404; quota
+errors return 402. The server stages all files under unique keys before committing release rows,
+project metadata and net quota in one transaction. Rejected uploads don't delete the previous
+release. Old objects are removed after commit; storage reconciliation can retry failures. Only
+bytes removed by this operation offset incoming storage. The last successful publish wins, not the
+highest version label or CI run number. Serialize rolling jobs when order matters. If a connection
+fails before you get confirmation, inspect the release list before retrying.
 
-Icons are public. Supply a PNG or JPEG of at most 2 MiB and 2048 pixels per side. The server decodes
-it and saves a PNG up to 512 pixels per side. Both icon mutations return the updated project; use the
-new `imageUrl` rather than an old cached URL. Future APKs do not override a custom icon or an explicit
-removal. Icons are separate from builds: a failed icon edit does not roll back a published build.
+## Share and download
+
+Use **Share project** or `https://drebin451.com/app/{shareId}` for a rolling link. Find `shareId`
+with `GET /apps/{appId}`. A release link ends in `/releases/{releaseId}` and opens that release;
+it grants access to the same project, not just one file. The public preview shows the name and icon.
+Users sign in and add the share before downloading. Retired release links no longer identify a
+current release. **Never distribute an API key to people downloading your app.**
+
+```sh
+project="$base/apps/$app_id"
+release="$project/releases/$release_id"
+
+# Newest releases first; pass nextPageToken as ?pageToken=... for subsequent pages.
+curl --fail-with-body -H "X-API-Key: $DREBIN_API_KEY" "$project/releases"
+
+# One file, unchanged, or the whole release as a streamed ZIP with the original basenames.
+curl --fail -H "X-API-Key: $DREBIN_API_KEY" "$release/files/$file_id/download" -o Orbit.dmg
+curl --fail -H "X-API-Key: $DREBIN_API_KEY" "$release/download" -o Orbit.zip
+```
+
+The ZIP is generated on demand, includes only that release, and does not consume storage quota.
+A ZIP supplied as a distribution is an ordinary file inside the download-all archive.
+
+## Owner operations
+
+```sh
+# Remove one file; returns the updated release. To remove its last file, delete the release.
+curl --fail-with-body -X DELETE -H "X-API-Key: $DREBIN_API_KEY" "$release/files/$file_id"
+
+# Delete an entire release and its files (204). The project and share link remain.
+curl --fail-with-body -X DELETE -H "X-API-Key: $DREBIN_API_KEY" "$release"
+
+# Add or replace an icon; DELETE the same URL to remove it.
+curl --fail-with-body -H "X-API-Key: $DREBIN_API_KEY" -H 'Content-Type: application/octet-stream' \
+  --data-binary @icon.png "$project/icon"
+```
+
+Use `PATCH /apps/{appId}/releases/{releaseId}/note` with `{"note":"Updated notes"}` to edit the
+release note, or DELETE that URL to clear it. Bulk deletion uses `POST /apps/{appId}/releases/batch-delete`
+with `{"versionIds":["<release ID>","<release ID>"]}` (up to 100). Inspect `deletedVersionIds` and
+`missingVersionIds`. Deleting the **project** instead removes its sharing identity.
+
+Manual icons must be PNG or JPEG, at most 2 MiB and 2048 pixels per side. The server decodes and
+saves a PNG up to 512 pixels per side. Both icon operations return the updated project; use its new
+`imageUrl` rather than a previously cached URL. Manual choices, including removal, take precedence
+over automatic extraction. A separate icon request cannot roll back a published release.

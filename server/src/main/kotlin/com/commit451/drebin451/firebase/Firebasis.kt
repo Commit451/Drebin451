@@ -61,10 +61,9 @@ internal fun storageUsedBytesAfterRelease(usedBytes: Long, bytes: Long): Long {
 }
 
 internal fun App.withRecomputedVersionAggregate(remaining: List<AppVersion>): App {
-    val latest = remaining.maxWithOrNull(compareBy(AppVersion::versionCode, AppVersion::createdAt))
+    val latest = remaining.maxByOrNull { it.createdAt }
     return copy(
         latestVersionName = latest?.versionName ?: "",
-        latestVersionCode = latest?.versionCode ?: 0,
         versionCount = remaining.size,
         updatedAt = remaining.maxOfOrNull { it.updatedAt } ?: updatedAt,
     )
@@ -87,42 +86,20 @@ internal fun batchVersionDeletionPlan(
         deletedVersions = deletedVersions,
         missingVersionIds = requestedVersionIds.filterNot { it in existingIds },
         remainingVersions = versions.filterNot { it.id in requestedVersionIds },
-        releasedStorageBytes = deletedVersions.sumOf { it.fileSizeBytes.coerceAtLeast(0) },
+        releasedStorageBytes = deletedVersions.sumOf { it.totalBytes },
     )
 }
 
-private const val BuildStoragePrefix = "builds/"
-private const val ApkStoragePrefix = "apks/" // Legacy files remain addressable without migration.
+private const val FilePrefix = "releases/files/"
+private const val IconPrefix = "releases/icons/"
 
-// Object keys are immutable and never derived from user filenames.
-internal fun buildStoragePath(uid: String, versionId: String) = "$BuildStoragePrefix$uid/$versionId"
-
-private const val IconStoragePrefix = "icons/"
-
-internal fun apkStoragePath(
-    ownerUserId: String,
-    applicationId: String,
-    versionId: String,
-    fileName: String
-): String =
-    "$ApkStoragePrefix$ownerUserId/$applicationId/$versionId/${fileName.ifBlank { "app.apk" }}"
-
-internal fun parseApkStoragePath(path: String): ApkStoragePath? {
-    if (!path.startsWith(ApkStoragePrefix)) return null
-    val parts = path.removePrefix(ApkStoragePrefix).split('/', limit = 4)
-    if (parts.size != 4 || parts.any { it.isBlank() }) return null
-    return ApkStoragePath(
-        ownerUserId = parts[0],
-        applicationId = parts[1],
-        versionId = parts[2],
-        fileName = parts[3],
-    )
-}
+// Immutable, independent of user filenames, and scoped to the new catalog for reconciliation.
+internal fun releaseStoragePath(uid: String, fileId: String) = "$FilePrefix$uid/$fileId"
+internal fun projectIconPath(uid: String, key: String) = "$IconPrefix$uid/$key"
 
 internal fun managedStorageKind(path: String): String = when {
-    path.startsWith(ApkStoragePrefix) -> if (parseApkStoragePath(path) == null) "malformed-apk" else "apk"
-    path.startsWith(BuildStoragePrefix) -> "build"
-    path.startsWith(IconStoragePrefix) -> "icon"
+    path.startsWith(FilePrefix) -> "file"
+    path.startsWith(IconPrefix) -> "icon"
     else -> "unknown"
 }
 
@@ -130,12 +107,12 @@ internal fun managedStorageKind(path: String): String = when {
  * Single entry point to Firebase on the server. Initializes the Admin SDK and wraps
  * Firestore. Build and icon bytes are stored in Backblaze B2 through [B2ObjectStorage].
  * Data is modelled as apps with nested version rows:
- *  - [CollectionApps] — one [App] per (owner, applicationId), keyed by [appDocId].
- *  - [CollectionVersions] — one subcollection under each app, with one [AppVersion] per uploaded file.
+ *  - [CollectionApps] — one [App] per (owner, projectId), keyed by [appDocId].
+ *  - [CollectionVersions] — one subcollection under each app, with one [AppVersion] per release.
  *
- * App-scoped version lists read the app's `versions` subcollection directly; cross-app version
+ * App-scoped version lists read the app's `releases` subcollection directly; cross-app version
  * lookups use a collection-group query on [CollectionVersions]. App and version list endpoints are
- * ordered and cursor-paginated in Firestore by `updatedAt desc, id asc`. Patterned after askarasu's `Firebasis.kt`.
+ * cursor-paginated by project update time or release publication time, with the ID as tie-breaker.
  *
  * Firebase Admin credentials are supplied by GitHub Actions and bundled in the private server
  * jar. Explicit environment settings override the bundle, and ordinary checkouts can use an
@@ -145,9 +122,9 @@ object Firebasis {
     private val log = LoggerFactory.getLogger(Firebasis::class.java)
 
     private const val CollectionUsers = "users"
-    private const val CollectionApps = "apps"
-    private const val CollectionVersions = "versions"
-    private const val CollectionSharedApps = "sharedApps"
+    private const val CollectionApps = "projects"
+    private const val CollectionVersions = "releases"
+    private const val CollectionSharedApps = "sharedProjects"
     private const val CollectionConfig = "config"
     private const val CollectionApiKeys = "apiKeys"
     private const val ConfigDocId = "app"
@@ -412,8 +389,8 @@ object Firebasis {
     private fun releaseStorageInTransaction(txn: Transaction, ref: DocumentReference, bytes: Long) {
         if (bytes <= 0) return
         val user = txn.get(ref).get().toObject(User::class.java) ?: return
-        val nextUsedBytes = storageUsedBytesAfterRelease(user.storageUsedBytes, bytes)
-        txn.update(ref, "storageUsedBytes", nextUsedBytes)
+        val nextUsedBytes = storageUsedBytesAfterRelease(user.releaseStorageBytes, bytes)
+        txn.update(ref, "releaseStorageBytes", nextUsedBytes)
     }
 
     /** Per-app breakdown of [user]'s upload storage, computed from their owned apps and versions. */
@@ -433,7 +410,7 @@ object Firebasis {
         return storageBreakdownFor(
             ownerUserId = user.uid,
             plan = user.plan,
-            usedBytes = user.storageUsedBytes,
+            usedBytes = user.releaseStorageBytes,
             apps = apps,
             versions = versions,
         )
@@ -498,8 +475,8 @@ object Firebasis {
 
     // --- Apps ---
 
-    /** Deterministic `apps` doc id so each applicationId maps to exactly one app per owner. */
-    fun appDocId(ownerUserId: String, applicationId: String): String = "$ownerUserId:$applicationId"
+    /** Deterministic `projects` doc id so each projectId maps to exactly one app per owner. */
+    fun appDocId(ownerUserId: String, projectId: String): String = "$ownerUserId:$projectId"
 
     private fun appDocument(appId: String) =
         firestore.collection(CollectionApps).document(appId)
@@ -516,14 +493,6 @@ object Firebasis {
     private fun versionDocument(appId: String, versionId: String) =
         versionsCollection(appId).document(versionId)
 
-    /** Legacy launcher icons had a fixed path. New icons are immutable and versioned. */
-    fun iconStoragePath(ownerUserId: String, applicationId: String): String =
-        "icons/$ownerUserId/$applicationId/icon"
-
-    fun iconPath(app: App): String = app.iconStoragePath.ifBlank {
-        if (app.imageUrl.isBlank()) "" else iconStoragePath(app.ownerUserId, app.applicationId)
-    }
-
     internal suspend fun changeIcon(appId: String, uid: String, icon: ProjectIcon?): App {
         val ref = appDocument(appId)
         val (updated, retired) = firestore.runTransaction { txn ->
@@ -531,7 +500,7 @@ object Firebasis {
             if (app.ownerUserId != uid) throw ProjectForbidden()
             val next = app.withIcon(icon)
             txn.set(ref, next)
-            next to iconPath(app)
+            next to app.iconStoragePath
         }.await()
         if (retired.isNotBlank() && retired != icon?.path) deleteBlob(retired)
         return updated
@@ -539,7 +508,7 @@ object Firebasis {
 
     /**
      * The caller's own apps — most-recently-updated first. Shared apps live in each user's
-     * `users/{uid}/sharedApps` subcollection and are listed separately.
+     * `users/{uid}/sharedProjects` subcollection and are listed separately.
      */
     suspend fun listApps(
         uid: String,
@@ -572,9 +541,10 @@ object Firebasis {
             .get()
             .await()
             .documents
-            .mapNotNull { document -> document.getString("appId") }
-            .distinct()
-            .mapNotNull { appId -> getApp(appId) }
+            .mapNotNull { document ->
+                val app = getApp(document.getString("appId") ?: return@mapNotNull null)
+                app?.takeIf { it.instanceId.isNotBlank() && it.instanceId == document.getString("instanceId") }
+            }
             .filterNot { app -> app.ownerUserId == uid }
             .sortedWith(
                 compareByDescending<App> { it.updatedAt }
@@ -600,7 +570,7 @@ object Firebasis {
 
     /**
      * Revokes the current public share URL by replacing the app's random share id. The old URL stops
-     * resolving immediately because share-link resolution reads the current `apps/{id}.shareId`
+     * resolving immediately because share-link resolution reads the current `projects/{id}.shareId`
      * field directly. Existing Shared rows are intentionally left alone; this only invalidates the
      * previous URL for future opens.
      */
@@ -616,7 +586,8 @@ object Firebasis {
     }
 
     suspend fun canAccessApp(uid: String, app: App): Boolean =
-        app.ownerUserId == uid || sharedAppDocument(uid, app.id).get().await().exists()
+        app.ownerUserId == uid || (app.instanceId.isNotBlank() &&
+            sharedAppDocument(uid, app.id).get().await().getString("instanceId") == app.instanceId)
 
     /**
      * Adds the app behind [shareId] to [uid]'s Shared collection. Owners do not get a redundant
@@ -631,6 +602,7 @@ object Firebasis {
                 mapOf(
                     "id" to app.id,
                     "appId" to app.id,
+                    "instanceId" to app.instanceId,
                     "ownerUserId" to app.ownerUserId,
                     "addedAt" to now,
                     "updatedAt" to now,
@@ -772,7 +744,7 @@ object Firebasis {
                 .get()
                 .documents
                 .mapNotNull { it.toObject(AppVersion::class.java) }
-            val releasedBytes = versions.sumOf { it.fileSizeBytes }
+            val releasedBytes = versions.sumOf { it.totalBytes }
 
             releaseStorageInTransaction(txn, userDocument(app.ownerUserId), releasedBytes)
             txn.delete(appRef)
@@ -784,16 +756,16 @@ object Firebasis {
 
         if (result is DeleteAppResult.Deleted) {
             for (version in result.versions) {
-                deleteBlob(version.storagePath)
+                version.files.forEach { deleteBlob(it.storagePath) }
             }
-            deleteBlob(iconPath(result.app))
+            deleteBlob(result.app.iconStoragePath)
         }
         return result
     }
 
     // --- Versions ---
 
-    /** All versions of an app, most-recently-updated first. */
+    /** Newest publication first. Editing an older release must not change its sort order. */
     suspend fun listVersions(
         appId: String,
         pageSize: Int? = null,
@@ -801,7 +773,7 @@ object Firebasis {
     ): PaginatedResponse<AppVersion> {
         val limit = sanitizePageSize(pageSize)
         val query = versionsCollection(appId)
-            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
             .orderBy("id", Query.Direction.ASCENDING)
             .withCursor(pageToken)
             .limit(limit + 1)
@@ -853,7 +825,7 @@ object Firebasis {
             releaseStorageInTransaction(
                 txn,
                 userDocument(version.ownerUserId),
-                version.fileSizeBytes
+                version.totalBytes
             )
             txn.delete(versionRef)
             if (app != null) {
@@ -863,7 +835,7 @@ object Firebasis {
         }.await()
 
         if (result is DeleteVersionResult.Deleted) {
-            deleteBlob(result.version.storagePath)
+            result.version.files.forEach { deleteBlob(it.storagePath) }
         }
         return result
     }
@@ -913,15 +885,14 @@ object Firebasis {
         }.await()
 
         if (result is DeleteVersionsResult.Deleted) {
-            result.versions.forEach { version -> deleteBlob(version.storagePath) }
+            result.versions.forEach { version -> version.files.forEach { deleteBlob(it.storagePath) } }
         }
         return result
     }
 
-    internal fun AppVersion.versionCursor(): Pair<Long, String> = updatedAt to id
+    internal fun AppVersion.versionCursor(): Pair<Long, String> = createdAt to id
 
-    /** No B2 operations inside this retryable transaction. It publishes the immutable file,
-     * retires the selected rows and adjusts quota together, or does none of those things. */
+    /** File membership, release metadata and quota move together; B2 work is outside the retry. */
     internal suspend fun publishVersion(
         upload: AppVersion,
         label: String?,
@@ -935,18 +906,50 @@ object Firebasis {
             val existing = txn.get(appRef).get().toObject(App::class.java)
             if (requireExisting && existing == null) throw ProjectNotFound()
             val user = txn.get(userRef).get().toObject(User::class.java) ?: throw ProjectForbidden()
-            val history = if (policy == UploadPolicy.Append) emptyList() else {
-                txn.get(versionsCollection(upload.appId)).get().documents.map { doc ->
+            fun target(id: String): List<AppVersion> {
+                val doc = txn.get(versionDocument(upload.appId, id)).get()
+                val release = doc.toObject(AppVersion::class.java) ?: throw BuildNotFound()
+                check(release.id == id)
+                return listOf(release)
+            }
+            val history = when (policy) {
+                UploadPolicy.Append -> emptyList()
+                is UploadPolicy.Edit -> target(policy.releaseId)
+                is UploadPolicy.Replace -> target(policy.releaseId)
+                UploadPolicy.KeepLatest -> txn.get(versionsCollection(upload.appId)).get().documents.map { doc ->
                     doc.toObject(AppVersion::class.java).also { check(it.id == doc.id) }
                 }
             }
             val result = planPublication(user, existing, history, upload, label, launcherIcon, policy, ::newShareId)
-            txn.update(userRef, "storageUsedBytes", result.usedBytes)
-            result.retired.forEach { txn.delete(versionDocument(upload.appId, it.id)) }
-            txn.create(versionDocument(upload.appId, upload.id), result.version)
+            txn.update(userRef, "releaseStorageBytes", result.usedBytes)
+            result.retiredReleases.forEach { txn.delete(versionDocument(upload.appId, it.id)) }
+            val ref = versionDocument(upload.appId, result.version.id)
+            if (policy is UploadPolicy.Edit) txn.set(ref, result.version) else txn.create(ref, result.version)
             txn.set(appRef, result.app)
             result
         }.await()
+    }
+
+    /** Require the explicit release-delete operation for the last remaining file. */
+    internal suspend fun deleteFile(appId: String, releaseId: String, fileId: String, uid: String): AppVersion {
+        val appRef = appDocument(appId)
+        val ref = versionDocument(appId, releaseId)
+        val (updated, removed) = firestore.runTransaction { txn ->
+            val app = txn.get(appRef).get().toObject(App::class.java) ?: throw ProjectNotFound()
+            if (app.ownerUserId != uid) throw ProjectForbidden()
+            val release = txn.get(ref).get().toObject(AppVersion::class.java) ?: throw BuildNotFound()
+            if (release.ownerUserId != uid || release.appId != appId) throw ProjectForbidden()
+            val file = release.files.singleOrNull { it.id == fileId } ?: throw BuildNotFound()
+            if (release.files.size == 1) throw InvalidRelease("Delete the release to remove its last file.")
+            val now = maxOf(System.currentTimeMillis(), app.updatedAt + 1)
+            val next = release.copy(files = release.files - file, updatedAt = now)
+            releaseStorageInTransaction(txn, userDocument(uid), file.fileSizeBytes)
+            txn.set(ref, next)
+            txn.update(appRef, "updatedAt", now)
+            next to file
+        }.await()
+        deleteBlob(removed.storagePath)
+        return updated
     }
 
     private fun newShareId(): String {
@@ -1066,26 +1069,19 @@ object Firebasis {
             .documents
             .mapNotNull { it.toObject(App::class.java) }
             .filter { it.imageUrl.isNotBlank() }
-            .forEach { app -> paths += iconPath(app) }
+            .forEach { app -> paths += app.iconStoragePath }
 
         firestore.collectionGroup(CollectionVersions)
             .get()
             .await()
             .documents
             .mapNotNull { it.toObject(AppVersion::class.java) }
-            .mapNotNull { it.expectedStoragePath() }
-            .forEach { path -> paths += path }
+            .forEach { release -> release.files.forEach { paths += it.storagePath } }
         return paths
     }
 
-    private fun AppVersion.expectedStoragePath(): String? {
-        storagePath.takeIf { it.isNotBlank() }?.let { return it }
-        if (ownerUserId.isBlank() || applicationId.isBlank() || id.isBlank()) return null
-        return apkStoragePath(ownerUserId, applicationId, id, fileName)
-    }
-
     private suspend fun listManagedStorageObjects(): List<StoredObjectInfo> =
-        objectStorage.list(ApkStoragePrefix) + objectStorage.list(BuildStoragePrefix) + objectStorage.list(IconStoragePrefix)
+        objectStorage.list(FilePrefix) + objectStorage.list(IconPrefix)
 
     private fun StoredObjectInfo.toStorageObjectSummary(): StorageObjectSummary =
         StorageObjectSummary(path = path, sizeBytes = sizeBytes, kind = managedStorageKind(path))

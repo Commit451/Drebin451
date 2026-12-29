@@ -22,7 +22,7 @@ encryption—so every base64 value below remains a GitHub Actions secret.
 | `STRIPE_PRO_PRICE_ID` | Production Stripe recurring price ID | Cloud Run `STRIPE_PRO_PRICE_ID` |
 | `DREBIN451_CRON_SECRET` | Trusted storage and Stripe reconciliation scheduler credential | Bundled in the private server jar and set in the Cloud Scheduler request header |
 | `DREBIN451_FIREBASE_WEB_API_KEY` | Public Firebase Identity Toolkit client key used for password-reset email requests | Plain Cloud Run `DREBIN451_FIREBASE_WEB_API_KEY` environment variable |
-| `DREBIN_API_KEY` | Upload-only Drebin451 API key used to publish the Android release | `Commit451/drebin451-release` action input |
+| `DREBIN_API_KEY` | Full-access Drebin451 account key for publishing releases; can also delete files and releases | `Commit451/drebin451-release` action input |
 
 On each trusted `main` server deploy, `scripts/prepare-build-secrets.sh server` validates all six
 runtime credentials and writes `drebin451-runtime-secrets.json` under the runner's temporary

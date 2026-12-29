@@ -1,11 +1,12 @@
 package com.commit451.drebin451.api
 
 import com.commit451.drebin451.auth.firebaseIdToken
-import com.commit451.drebin451.file.BuildUpload
 import com.commit451.drebin451.file.PickedFile
 import com.commit451.drebin451.file.PlatformUploadResponse
-import com.commit451.drebin451.file.iconHeaders
-import com.commit451.drebin451.file.uploadPickedFile
+import com.commit451.drebin451.file.ReleaseDownload
+import com.commit451.drebin451.file.ReleaseUpload
+import com.commit451.drebin451.file.UploadBody
+import com.commit451.drebin451.file.uploadFiles
 import com.commit451.drebin451.model.ApiKey
 import com.commit451.drebin451.model.ApiKeyCreated
 import com.commit451.drebin451.model.App
@@ -15,11 +16,11 @@ import com.commit451.drebin451.model.BatchDeleteVersionsRequest
 import com.commit451.drebin451.model.BatchDeleteVersionsResponse
 import com.commit451.drebin451.model.BillingPrice
 import com.commit451.drebin451.model.BillingSession
-import com.commit451.drebin451.model.BuildFiles
 import com.commit451.drebin451.model.Config
 import com.commit451.drebin451.model.CreateApiKeyRequest
 import com.commit451.drebin451.model.PaginatedResponse
 import com.commit451.drebin451.model.PasswordResetRequest
+import com.commit451.drebin451.model.ReleaseFile
 import com.commit451.drebin451.model.StorageBreakdown
 import com.commit451.drebin451.model.StorageStatus
 import com.commit451.drebin451.model.User
@@ -40,6 +41,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.currentCoroutineContext
@@ -73,7 +75,7 @@ internal suspend fun <T> withTransferAuth(
 ): T {
     suspend fun attempt(forceRefresh: Boolean): T {
         currentCoroutineContext().ensureActive()
-        val token = tokenProvider(forceRefresh)
+        val token = tokenProvider(forceRefresh)?.takeIf { it.isNotBlank() }
             ?: throw HttpException(HttpStatusCode.Unauthorized, "Sign in to transfer files.")
         currentCoroutineContext().ensureActive()
         return send(token)
@@ -95,10 +97,6 @@ object Api {
      */
     private const val DOWNLOAD_SOCKET_TIMEOUT_MILLIS = 5L * 60L * 1000L
 
-    /**
-     * Backend base URL. Defaults to the Android-emulator host loopback; point this at a
-     * device-reachable host or the deployed server as needed.
-     */
     var baseUrl: String = "https://api.drebin451.com/v1"
 
     // Lazy so the configured client is only built on first use.
@@ -144,7 +142,7 @@ object Api {
         }.throwIfError()
     }
 
-    /** The caller's own apps — one per applicationId, newest-updated first, 10 per page by default. */
+    /** The caller's own apps — one per project ID, newest-updated first, 10 per page by default. */
     suspend fun apps(pageToken: String? = null, pageSize: Int = PAGE_SIZE): PaginatedResponse<App> =
         client.get("$baseUrl/apps") {
             parameter("pageSize", pageSize)
@@ -168,53 +166,61 @@ object Api {
     suspend fun refreshAppShareId(appId: String): App =
         client.post("$baseUrl/apps/$appId/share-id/refresh").bodyOrThrow()
 
-    /** All uploaded versions of an app, newest-updated first, 10 per page by default. */
+    /** All releases of a project, newest first, 10 per page by default. */
     suspend fun appVersions(
         appId: String,
         pageToken: String? = null,
         pageSize: Int = PAGE_SIZE,
     ): PaginatedResponse<AppVersion> =
-        client.get("$baseUrl/apps/$appId/versions") {
+        client.get("$baseUrl/apps/$appId/releases") {
             parameter("pageSize", pageSize)
             pageToken?.let { parameter("pageToken", it) }
         }.bodyOrThrow()
 
-    /** Single uploaded release/version detail. */
+    /** One release, including all its files. */
     suspend fun appVersion(appId: String, versionId: String): AppVersion =
-        client.get("$baseUrl/apps/$appId/versions/$versionId").bodyOrThrow()
+        client.get("$baseUrl/apps/$appId/releases/$versionId").bodyOrThrow()
 
-    /** Stream the provider URI / browser File directly; no multipart, buffering or ZIP expansion. */
-    internal suspend fun uploadApp(upload: BuildUpload, target: App? = null): AppVersion {
-        val response = postFile(upload.file, "$baseUrl/apps", AppVersion.MAX_FILE_SIZE_BYTES) {
-            upload.headers(target)
-        }
-        val version = appVersionFromUploadResponse(response)
-        check(target == null || version.appId == target.id) { "The build belongs to a different project." }
-        return version
+    internal fun releaseUploadUrl(addTo: AppVersion?): String = if (addTo == null) {
+        "$baseUrl/releases"
+    } else {
+        "$baseUrl/releases?addToReleaseId=${addTo.id.encodeURLParameter()}"
     }
 
-    internal suspend fun updateIcon(appId: String, file: PickedFile): App {
-        val response = postFile(file, "$baseUrl/apps/$appId/icon", BuildFiles.MAX_ICON_BYTES) {
-            file.iconHeaders()
+    /** Keep every handle live until validation, upload and any one-time 401 retry have finished. */
+    internal suspend fun uploadRelease(
+        upload: ReleaseUpload,
+        target: App? = null,
+        addTo: AppVersion? = null,
+        tokenProvider: suspend (Boolean) -> String? = ::firebaseIdToken,
+        send: suspend (UploadBody, String, String) -> PlatformUploadResponse = ::uploadFiles,
+    ): AppVersion = upload.use {
+        val body = UploadBody.Release(upload.fields(target, addTo), upload.files)
+        val url = releaseUploadUrl(addTo)
+        val response = withTransferAuth(status = { it.statusCode }, tokenProvider = tokenProvider) { token ->
+            send(body, url, token)
         }
-        return response.decodeUploadBody()
+        val release = appVersionFromUploadResponse(response)
+        check(release.projectId == body.fields["projectId"] && (target == null || release.appId == target.id)) {
+            "The release belongs to a different project."
+        }
+        check(release.appId.isNotBlank() && release.id.isNotBlank() && release.files.isNotEmpty()) {
+            "Incomplete release returned. Refresh the project before uploading again."
+        }
+        check(addTo == null || release.id == addTo.id) { "A different release was returned." }
+        release
+    }
+
+    internal suspend fun updateIcon(appId: String, file: PickedFile): App = file.use {
+        val body = UploadBody.Icon(file)
+        val response = withTransferAuth(status = { it.statusCode }) { token ->
+            uploadFiles(body, "$baseUrl/apps/$appId/icon", token)
+        }
+        response.decodeUploadBody()
     }
 
     internal suspend fun deleteIcon(appId: String): App =
         client.delete("$baseUrl/apps/$appId/icon").bodyOrThrow()
-
-    private suspend fun postFile(
-        file: PickedFile,
-        url: String,
-        maxBytes: Long,
-        headers: () -> Map<String, String>,
-    ): PlatformUploadResponse = file.use {
-        // The same handle lives through both attempts, including validation and token refresh.
-        val metadata = headers()
-        withTransferAuth(status = { it.statusCode }) { token ->
-            uploadPickedFile(file, url, token, metadata, maxBytes)
-        }
-    }
 
     /** Deletes an app and every version under it. */
     suspend fun deleteApp(id: String) {
@@ -223,7 +229,7 @@ object Api {
 
     /** Deletes a single uploaded version. */
     suspend fun deleteVersion(appId: String, versionId: String) {
-        client.delete("$baseUrl/apps/$appId/versions/$versionId").throwIfError()
+        client.delete("$baseUrl/apps/$appId/releases/$versionId").throwIfError()
     }
 
     /** Deletes one bounded batch of uploaded versions in a single backend request. */
@@ -232,11 +238,11 @@ object Api {
         versionIds: Collection<String>,
     ): BatchDeleteVersionsResponse {
         val ids = versionIds.distinct()
-        require(ids.isNotEmpty()) { "Select at least one build to delete." }
+        require(ids.isNotEmpty()) { "Select at least one release to delete." }
         require(ids.size <= BatchDeleteVersionsRequest.MAX_VERSION_IDS) {
-            "A batch may delete at most ${BatchDeleteVersionsRequest.MAX_VERSION_IDS} builds."
+            "A batch may delete at most ${BatchDeleteVersionsRequest.MAX_VERSION_IDS} releases."
         }
-        return client.post("$baseUrl/apps/$appId/versions/batch-delete") {
+        return client.post("$baseUrl/apps/$appId/releases/batch-delete") {
             contentType(ContentType.Application.Json)
             setBody(BatchDeleteVersionsRequest(ids))
         }.bodyOrThrow()
@@ -244,24 +250,35 @@ object Api {
 
     /** Edits the note attached to a single uploaded version, returning the updated version. */
     suspend fun updateVersionNote(appId: String, versionId: String, note: String): AppVersion =
-        client.patch("$baseUrl/apps/$appId/versions/$versionId/note") {
+        client.patch("$baseUrl/apps/$appId/releases/$versionId/note") {
             contentType(ContentType.Application.Json)
             setBody(VersionNote(note))
         }.bodyOrThrow()
 
     /** Clears the note attached to a single uploaded version without deleting the file. */
     suspend fun deleteVersionNote(appId: String, versionId: String) {
-        client.delete("$baseUrl/apps/$appId/versions/$versionId/note").throwIfError()
+        client.delete("$baseUrl/apps/$appId/releases/$versionId/note").throwIfError()
     }
 
-    internal fun versionDownloadUrl(version: AppVersion): String =
-        "$baseUrl/apps/${version.appId}/versions/${version.id}/download"
+    internal suspend fun deleteReleaseFile(release: AppVersion, file: ReleaseFile): AppVersion {
+        require(release.files.size > 1 && file in release.files) { "A release must keep at least one file." }
+        val updated: AppVersion = client.delete(
+            "$baseUrl/apps/${release.appId}/releases/${release.id}/files/${file.id}",
+        ).bodyOrThrow()
+        check(updated.appId == release.appId && updated.id == release.id) { "A different release was returned." }
+        return updated
+    }
+
+    internal fun downloadUrl(download: ReleaseDownload): String {
+        val path = "$baseUrl/apps/${download.appId}/releases/${download.releaseId}"
+        return if (download.fileId == null) "$path/download" else "$path/files/${download.fileId}/download"
+    }
 
     /** Keep the response streaming for the whole copy. A regular get() buffers the entire file. */
-    internal suspend fun <T> downloadVersion(
-        version: AppVersion,
+    internal suspend fun <T> download(
+        download: ReleaseDownload,
         consume: suspend (ByteReadChannel) -> T,
-    ): T = client.prepareGet(versionDownloadUrl(version)) {
+    ): T = client.prepareGet(downloadUrl(download)) {
         timeout {
             requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
             socketTimeoutMillis = DOWNLOAD_SOCKET_TIMEOUT_MILLIS

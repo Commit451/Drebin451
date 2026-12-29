@@ -13,7 +13,7 @@ data class StorageBreakdown(
     val limitBytes: Long = PlanLimits.FREE_STORAGE_BYTES,
     /**
      * Bytes counted in [usedBytes] that aren't attributed to any current app version row, e.g.
-     * legacy uploads recorded before version rows existed or a drifted counter.
+     * a drifted quota counter.
      */
     val unaccountedBytes: Long = 0,
     /** Owned apps with at least one uploaded version, largest first. */
@@ -68,18 +68,18 @@ fun storageBreakdownFor(
             AppStorageUsage(
                 app = app ?: App(
                     id = appId,
-                    applicationId = first.applicationId,
+                    projectId = first.projectId,
                     ownerUserId = ownerUserId,
-                    label = first.applicationId,
+                    label = first.projectId,
                 ),
                 versionCount = rows.size,
-                bytes = rows.sumOf { it.fileSizeBytes.coerceAtLeast(0) },
+                bytes = rows.sumOf { it.totalBytes },
                 appMissing = app == null,
             )
         }
         .sortedWith(
             compareByDescending<AppStorageUsage> { it.bytes }
-                .thenBy { usage -> usage.app.label.ifBlank { usage.app.applicationId } },
+                .thenBy { usage -> usage.app.label.ifBlank { usage.app.projectId } },
         )
     val accountedBytes = usages.sumOf { it.bytes }
     return StorageBreakdown(

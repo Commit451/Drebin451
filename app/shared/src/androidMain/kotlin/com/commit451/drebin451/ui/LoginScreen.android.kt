@@ -85,7 +85,7 @@ actual fun LoginScreen(startOnSignUp: Boolean) {
             Text("Drebin451", style = MaterialTheme.typography.headlineLarge)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Share your apps, games and projects.\nSign in to upload a file or ZIP.",
+                "Share your apps, games and projects.\nSign in to share a release.",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )

@@ -246,8 +246,11 @@ jobs:
           rm -rf server/build
 
   build-android:
-    needs: [test, changes]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.android == 'true'
+    needs: [test, changes, deploy-server]
+    if: >-
+      !cancelled() && needs.test.result == 'success' && needs.changes.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.android == 'true' &&
+      (needs.deploy-server.result == 'success' || needs.changes.outputs.server != 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the code
@@ -277,15 +280,21 @@ jobs:
         run: ./gradlew :app:androidApp:assembleRelease --warning-mode all
 
       - name: Publish APK to Drebin451
-        uses: Commit451/drebin451-release@6bd9c5cc88b9f2b00d9bd6e63131fbc75ce5a18f # v1.0.2
+        uses: Commit451/drebin451-release@86b1f68ce44e3a7a20d731a3f21bd83ed0a4ce4a # v2 multipart releases
         with:
           api-key: ${{ secrets.DREBIN_API_KEY }}
-          apk-path: app/androidApp/build/outputs/apk/release/androidApp-release.apk
+          project-id: drebin451
+          project-name: Drebin451
+          version-name: "Development ${{ github.run_number }}"
+          files: app/androidApp/build/outputs/apk/release/androidApp-release.apk
           note: ${{ github.event.head_commit.message }}
 
   deploy-web:
-    needs: [test, changes]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.web == 'true'
+    needs: [test, changes, deploy-server]
+    if: >-
+      !cancelled() && needs.test.result == 'success' && needs.changes.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.web == 'true' &&
+      (needs.deploy-server.result == 'success' || needs.changes.outputs.server != 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the code
@@ -373,11 +382,16 @@ jobs:
         run: |
           ./gradlew :app:androidApp:assembleRelease -Pdrebin451.shareInstall=true --warning-mode all
           cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Drebin451-share.apk
-      - name: Publish the exact tagged APK to Drebin451 before announcing it on GitHub
-        uses: Commit451/drebin451-release@6bd9c5cc88b9f2b00d9bd6e63131fbc75ce5a18f # v1.0.2
+      - name: Publish both tagged distributions in one Drebin451 release
+        uses: Commit451/drebin451-release@86b1f68ce44e3a7a20d731a3f21bd83ed0a4ce4a # v2 multipart releases
         with:
           api-key: ${{ secrets.DREBIN_API_KEY }}
-          apk-path: Drebin451.apk
+          project-id: drebin451
+          project-name: Drebin451
+          version-name: ${{ github.ref_name }}
+          files: |
+            Drebin451.apk
+            Drebin451-share.apk
           note: GitHub release ${{ github.ref_name }}
       - name: Create GitHub release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6

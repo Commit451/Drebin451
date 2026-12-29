@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -25,15 +24,10 @@ import androidx.lifecycle.viewModelScope
 import com.commit451.drebin451.BuildConfig
 import com.commit451.drebin451.Drebin451Application
 import com.commit451.drebin451.R
-import com.commit451.drebin451.share.SelfUpdate
-import com.commit451.drebin451.share.ShareLinks
 import com.commit451.drebin451.update.LocalSelfUpdateSettings
+import com.commit451.drebin451.update.SelfUpdate
 import com.commit451.drebin451.update.SelfUpdateSettings
 import com.commit451.drebin451.update.checkForSelfUpdate
-import com.commit451.drebin451.update.isNewerThan
-
-private const val VERSION = "version"
-private const val SHA256 = "sha256"
 
 /** Keep the preference, current check and permission request across Activity recreation. */
 internal class SelfUpdateViewModel(application: Application) : AndroidViewModel(application) {
@@ -91,18 +85,7 @@ internal class SelfUpdateNotifications(private val activity: ComponentActivity) 
             }
         }
     }
-
-    fun fromTap(intent: Intent?): SelfUpdate? {
-        if (intent == null || intent.component != activity.updateAlias ||
-            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        ) return null
-        val version = intent.getStringExtra(VERSION) ?: return null
-        val digest = intent.getStringExtra(SHA256) ?: return null
-        return SelfUpdate(version, digest).takeIf { it.isNewerThan(BuildConfig.VERSION_NAME) }
-    }
 }
-
-private val Context.updateAlias get() = ComponentName(this, "$packageName.SelfUpdate")
 
 private fun Context.post(update: SelfUpdate): Boolean {
     val manager = getSystemService(NotificationManager::class.java)
@@ -111,11 +94,9 @@ private fun Context.post(update: SelfUpdate): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
         manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE
     ) return false
-    val intent = Intent(Intent.ACTION_VIEW, ShareLinks.appUrl(SelfUpdate.SHARE_ID).toUri()).apply {
-        component = updateAlias
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        putExtra(VERSION, update.version)
-        putExtra(SHA256, update.sha256)
+    // The official release opens externally. No share, Firebase token or package installation.
+    val intent = Intent(Intent.ACTION_VIEW, update.releaseUrl.toUri()).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK
     }
     val tap = PendingIntent.getActivity(
         this, 0, intent,
@@ -124,7 +105,7 @@ private fun Context.post(update: SelfUpdate): Boolean {
     val notification = NotificationCompat.Builder(this, channel)
         .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle("Drebin451 ${update.version} is available")
-        .setContentText("Tap to download and install the update.")
+        .setContentText("View release notes and downloads on GitHub.")
         .setAutoCancel(true)
         .setContentIntent(tap)
         .build()

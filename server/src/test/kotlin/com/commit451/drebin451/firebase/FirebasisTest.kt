@@ -7,15 +7,14 @@ import com.commit451.drebin451.model.PlanLimits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
 
 class FirebasisTest {
 
     @Test
-    fun `version cursor uses updatedAt and id`() {
+    fun `version cursor uses createdAt and id`() {
         val version = AppVersion(id = "version-1", createdAt = 1_000, updatedAt = 2_000)
 
-        assertEquals(2_000L to "version-1", Firebasis.run { version.versionCursor() })
+        assertEquals(1_000L to "version-1", Firebasis.run { version.versionCursor() })
     }
 
     @Test
@@ -65,19 +64,17 @@ class FirebasisTest {
         val app = App(
             id = "app-1",
             latestVersionName = "old",
-            latestVersionCode = 99,
             versionCount = 3,
             updatedAt = 1_000,
         )
         val remaining = listOf(
-            AppVersion(id = "v1", versionName = "1.0", versionCode = 1, updatedAt = 2_000),
-            AppVersion(id = "v2", versionName = "2.0", versionCode = 2, updatedAt = 1_500),
+            AppVersion(id = "v1", versionName = "1.0", createdAt = 1, updatedAt = 2_000),
+            AppVersion(id = "v2", versionName = "2.0", createdAt = 2, updatedAt = 1_500),
         )
 
         val updated = app.withRecomputedVersionAggregate(remaining)
 
         assertEquals("2.0", updated.latestVersionName)
-        assertEquals(2, updated.latestVersionCode)
         assertEquals(2, updated.versionCount)
         assertEquals(2_000, updated.updatedAt)
     }
@@ -87,7 +84,6 @@ class FirebasisTest {
         val app = App(
             id = "app-1",
             latestVersionName = "old",
-            latestVersionCode = 99,
             versionCount = 1,
             updatedAt = 1_000,
         )
@@ -95,40 +91,15 @@ class FirebasisTest {
         val updated = app.withRecomputedVersionAggregate(emptyList())
 
         assertEquals("", updated.latestVersionName)
-        assertEquals(0, updated.latestVersionCode)
         assertEquals(0, updated.versionCount)
         assertEquals(1_000, updated.updatedAt)
     }
 
     @Test
-    fun `apk storage path keeps uid app version and file name in stable segments`() {
-        assertEquals(
-            "apks/user-1/com.example.app/version-1/app-release.apk",
-            apkStoragePath(
-                ownerUserId = "user-1",
-                applicationId = "com.example.app",
-                versionId = "version-1",
-                fileName = "app-release.apk",
-            ),
-        )
-    }
-
-    @Test
-    fun `apk storage path parser extracts version id even when file name contains slashes`() {
-        val parsed = parseApkStoragePath("apks/user-1/com.example.app/version-1/nested/app.apk")
-
-        assertEquals("user-1", parsed?.ownerUserId)
-        assertEquals("com.example.app", parsed?.applicationId)
-        assertEquals("version-1", parsed?.versionId)
-        assertEquals("nested/app.apk", parsed?.fileName)
-    }
-
-    @Test
-    fun `managed storage kind identifies malformed apk paths and icons`() {
-        assertEquals("apk", managedStorageKind("apks/user-1/com.example.app/version-1/app.apk"))
-        assertEquals("malformed-apk", managedStorageKind("apks/user-1/com.example.app"))
-        assertEquals("icon", managedStorageKind("icons/user-1/com.example.app/icon"))
-        assertEquals("unknown", managedStorageKind("tmp/object"))
-        assertNull(parseApkStoragePath("apks/user-1/com.example.app"))
+    fun `only the new object namespaces are managed`() {
+        assertEquals("file", managedStorageKind(releaseStoragePath("owner", "id")))
+        assertEquals("icon", managedStorageKind(projectIconPath("owner", "key")))
+        assertEquals("unknown", managedStorageKind("icons/other"))
+        assertEquals("unknown", managedStorageKind("apks/other"))
     }
 }

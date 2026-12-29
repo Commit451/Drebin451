@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commit451.drebin451.api.Api
 import com.commit451.drebin451.auth.UserManager
-import com.commit451.drebin451.file.BuildUpload
+import com.commit451.drebin451.file.ReleaseUpload
 import com.commit451.drebin451.follow.followApp
 import com.commit451.drebin451.follow.isFollowing
 import com.commit451.drebin451.follow.isPushSupported
@@ -249,18 +249,19 @@ class HomeViewModel : ViewModel() {
         uploadJob?.cancel()
     }
 
-    internal fun upload(upload: BuildUpload) {
+    internal fun upload(upload: ReleaseUpload) {
         if (_state.value.uploading) {
-            upload.file.close()
+            upload.close()
             return
         }
         // Take ownership synchronously, including if this scope is cancelled before the next frame.
         uploadJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             _state.update { it.copy(uploading = true, storageLimitUploadDialogMessage = null) }
             try {
-                val version = Api.uploadApp(upload)
-                val label = version.versionName.ifBlank { upload.file.fileName }
-                _state.update { it.copy(uploading = false, message = "Uploaded $label") }
+                val version = Api.uploadRelease(upload)
+                val label = releaseTitle(version)
+                _state.update { it.copy(uploading = false, message = "Created $label • ${version.fileSummary()}") }
+                refreshCurrentUser()
                 load()
                 checkStorageStatus()
                 notificationPromptAppFor(version)?.let { app ->
@@ -321,7 +322,7 @@ class HomeViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 followApp(appId)
-                _state.update { it.copy(message = "Following — you'll be notified of new versions") }
+                _state.update { it.copy(message = "Following — you'll be notified of new releases") }
             } catch (_: Throwable) {
                 _state.update { it.copy(message = "Couldn't update notifications. Try again.") }
             }

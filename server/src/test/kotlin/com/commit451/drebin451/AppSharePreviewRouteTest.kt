@@ -24,9 +24,9 @@ class AppSharePreviewRouteTest {
     fun `preview never returns the app document or an owner-bearing icon URL`() = testApplication {
         val app = App(
             id = "private:com.example", ownerUserId = "private", ownerName = "Test User",
-            applicationId = "com.example", label = "Example", shareId = share,
+            projectId = "example", label = "Example", shareId = share,
             imageUrl = "https://api.drebin451.com/v1/apps/private:com.example/icon?v=1",
-            latestVersionCode = 123,
+            latestVersionName = "1.2.3",
         )
         application {
             install(ContentNegotiation) { json() }

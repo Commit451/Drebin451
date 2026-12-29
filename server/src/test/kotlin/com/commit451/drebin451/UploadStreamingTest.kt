@@ -32,7 +32,7 @@ class UploadStreamingTest {
     @Test
     fun `upload channel is copied to disk at the configured boundary`() = runBlocking {
         val bytes = "12345678".encodeToByteArray()
-        val file = File.createTempFile("drebin451-upload-test-", ".apk")
+        val file = File.createTempFile("drebin451-upload-test-", ".build")
         try {
             val copied = copyUploadToFile(ByteReadChannel(bytes), file, maxBytes = bytes.size.toLong())
 
@@ -45,7 +45,7 @@ class UploadStreamingTest {
 
     @Test
     fun `upload channel stops after one byte beyond the configured boundary`() = runBlocking {
-        val file = File.createTempFile("drebin451-upload-test-", ".apk")
+        val file = File.createTempFile("drebin451-upload-test-", ".build")
         try {
             assertFailsWith<IllegalArgumentException> {
                 copyUploadToFile(

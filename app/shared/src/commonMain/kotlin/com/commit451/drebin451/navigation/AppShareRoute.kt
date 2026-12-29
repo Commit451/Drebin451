@@ -6,4 +6,6 @@ import kotlinx.serialization.Serializable
 @Serializable
 internal data class AppShareRoute(
     val app: App,
+    val releaseId: String? = null,
+    val releaseName: String = "",
 ) : AppRoute

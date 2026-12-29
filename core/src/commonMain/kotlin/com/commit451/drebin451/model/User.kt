@@ -15,7 +15,7 @@ data class User(
     val displayName: String = "",
     val createdAt: Long = 0,
     val plan: String = PlanIds.FREE,
-    val storageUsedBytes: Long = 0,
+    val releaseStorageBytes: Long = 0,
     val admin: Boolean = false,
     val planUpdatedAt: Long = 0,
     val planSyncedAt: Long = 0,

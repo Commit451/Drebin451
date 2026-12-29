@@ -25,7 +25,6 @@ import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.share.AppVersionDeepLinkTarget
 import com.commit451.drebin451.share.PendingDeepLink
-import com.commit451.drebin451.share.SelfUpdate
 import com.commit451.drebin451.share.ShareTarget
 import com.commit451.drebin451.ui.AboutScreen
 import com.commit451.drebin451.ui.ApiKeysScreen
@@ -171,7 +170,6 @@ internal suspend fun resolvePendingLink(
 
     val destination = try {
         when (target) {
-            is SelfUpdate -> AppDetailRoute(openShare(SelfUpdate.SHARE_ID), target)
             is ShareTarget.App -> AppDetailRoute(openShare(target.shareId))
             is ShareTarget.Release -> {
                 val app = openShare(target.shareId)

@@ -25,22 +25,22 @@ class StorageUsageStateTest {
     }
 
     @Test
-    fun versionCountLabel_pluralizes() {
-        assertEquals("1 version", versionCountLabel(1))
-        assertEquals("3 versions", versionCountLabel(3))
+    fun releaseCountLabel_pluralizes() {
+        assertEquals("1 release", releaseCountLabel(1))
+        assertEquals("3 releases", releaseCountLabel(3))
     }
 
     @Test
     fun storageUsageSummary_usesPlanQuota() {
-        val free = User(plan = PlanIds.FREE, storageUsedBytes = 0)
-        val pro = User(plan = PlanIds.PRO, storageUsedBytes = PlanLimits.FREE_STORAGE_BYTES)
+        val free = User(plan = PlanIds.FREE, releaseStorageBytes = 0)
+        val pro = User(plan = PlanIds.PRO, releaseStorageBytes = PlanLimits.FREE_STORAGE_BYTES)
 
         assertEquals(
             "0 B of ${formatSize(PlanLimits.FREE_STORAGE_BYTES)} used",
             free.storageUsageSummary(),
         )
         assertEquals(
-            "1.0 GB of ${formatSize(PlanLimits.PRO_STORAGE_BYTES)} used",
+            "1.0 GiB of ${formatSize(PlanLimits.PRO_STORAGE_BYTES)} used",
             pro.storageUsageSummary(),
         )
     }

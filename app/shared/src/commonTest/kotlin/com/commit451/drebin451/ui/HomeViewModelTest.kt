@@ -109,7 +109,7 @@ class HomeViewModelTest {
         versionCount: Int,
     ) = App(
         id = id,
-        applicationId = id.substringAfter(':'),
+        projectId = id.substringAfter(':'),
         ownerUserId = "owner",
         versionCount = versionCount,
         createdAt = createdAt,
@@ -122,7 +122,7 @@ class HomeViewModelTest {
     ) = AppVersion(
         id = "version",
         appId = appId,
-        applicationId = appId.substringAfter(':'),
+        projectId = appId.substringAfter(':'),
         ownerUserId = "owner",
         createdAt = createdAt,
         updatedAt = createdAt,

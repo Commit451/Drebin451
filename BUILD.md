@@ -50,19 +50,15 @@ the release ref for both APKs, drops the optional `v`, and encodes the version a
 Local and main builds use the highest reachable stable tag with a `-dev` suffix. Android
 reads the resulting `BuildConfig.VERSION_NAME` and `VERSION_CODE` for Settings and updates.
 
-The tag job uploads the same signed `Drebin451.apk` to Drebin451 **before** publishing it on
-GitHub. Keep `DREBIN_API_KEY` pointed at the owner of the official share, and don't rotate
-that share ID without updating `SelfUpdate.SHARE_ID`.
+The tag job publishes `Drebin451.apk` and `Drebin451-share.apk` as two files of one release
+of the `drebin451` project before publishing the same files on GitHub. The main job publishes
+a development release in that project. Use `DREBIN_API_KEY` for its owner. Neither job infers
+identity or version from the package.
 
-On Android, **Settings → Check for updates on startup** defaults to on. Preferences DataStore
-keeps the switch, last notified version and permission prompt history in `noBackupFilesDir`,
-not the user account. **Check for updates** works even with startup checks off and
-can redisplay a dismissed update. Both check the latest published GitHub release without sending
-account credentials.
-Tapping the update notification opens the official share after sign-in. Unlike ordinary links,
-this starts the matching build's download and checks the GitHub asset's SHA-256 before opening
-Android's installer. Test with two successive tags: confirm one notification, cancel the installer,
-then reopen the ordinary share link and verify it doesn't auto-install.
+On Android, **Settings → Check for updates on startup** defaults to on. **Check for updates**
+also works with startup checks off. The checker reads GitHub's latest stable release metadata
+without sending account credentials. The update notification opens the official GitHub release
+page, not a hard-coded Drebin451 share. It does not install files from hosted projects.
 
 ### Shared-link installs
 
@@ -137,14 +133,29 @@ curl -fsS "$bucket?versions" # No remaining builds, icons or delete markers on a
 
 Optionally export `DREBIN_ACTION_ENTRY` pointing to a trusted local `drebin451-release/dist/index.js`
 (Node 24) and/or `DREBIN_TEST_APK` pointing to the built Drebin451 debug APK. The same test then
-exercises the compiled HTTP/2 action and/or real Android manifest parsing and download. The test
+exercises the compiled multi-file HTTP/2 action and/or real APK icon extraction and download. The test
 creates isolated users and requires loopback addresses; discard both emulator instances afterwards.
 
-Existing Firestore apps and APKs need no backfill. New upload keys use `builds/`; older `apks/` and
-fixed icon keys remain readable. Storage reconciliation covers all three prefixes and skips deletion
-of objects less than an hour old, since uploads are staged before metadata commit. Ensure storage
-permissions allow reading, listing, writing and deleting object versions. Deploy the API before using
-the new client or publishing a new release-action tag.
+### Breaking release rollout
+
+The new catalog starts empty. Project IDs, release rows, file membership and shares use
+`projects/{id}/releases/{releaseId}`, `users/{uid}/sharedProjects` and a separate
+`users/{uid}.releaseStorageBytes` counter. Existing login, plan and API credentials remain in
+place. There is no compatibility reader or automatic import. Old app records, old share URLs and
+old clients are not part of the new catalog. Old objects are **not** erased by this change;
+back them up and separately decide when to retire them. Reconciliation manages only
+`releases/files/` and `releases/icons/` and gives staged objects an hour of grace.
+
+1. Keep the pinned release-action commit available. Confirm the deployment key can list, read,
+   write and delete object versions under the new prefixes, then deploy the indexes and API.
+2. Deploy the web client and publish the updated Android client. In the main workflow, jobs wait
+   for an API deploy when server paths changed. Existing client installations need updating.
+3. Publish the release action as v2; do not repoint v1. Switch consuming workflows to `project-id`
+   and `files`. Re-publish any desired distributions and send new share links.
+
+For an interactive smoke test, publish a mixed release on web, add another file in Android,
+verify that the same release link lists both, and compare the contents of each individual
+file and the on-demand ZIP. Remove one file and verify its old URL no longer downloads it.
 
 ### Local server
 

@@ -204,7 +204,7 @@ private fun AppUsageCard(
 ) {
     val label = usage.app.displayName
     val details = buildList {
-        add(versionCountLabel(usage.versionCount))
+        add(releaseCountLabel(usage.versionCount))
         if (usage.appMissing) add("Project record missing")
         if (showShare) add("${storagePercent(usage.bytes, usedBytes)}% of usage")
     }.joinToString(" • ")

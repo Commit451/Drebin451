@@ -12,7 +12,7 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
 /**
- * Handles the "new version" pushes the server sends to an app's update topic. The server sends a
+ * Handles the "new release" pushes the server sends to an app's update topic. The server sends a
  * notification message, so this `onMessageReceived` runs only while the app is in the FOREGROUND
  * (the system displays the notification itself when backgrounded, using the manifest's default
  * notification icon + channel). Registered in the manifest for `com.google.firebase.MESSAGING_EVENT`.
@@ -22,7 +22,7 @@ class AppMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val notification = message.notification
         val data = message.data
-        val title = notification?.title ?: data[PushData.TITLE] ?: "New version available"
+        val title = notification?.title ?: data[PushData.TITLE] ?: "New release available"
         val body = notification?.body ?: data[PushData.BODY].orEmpty()
         // Pushes carry the private release deep link directly, plus appId/versionId as a fallback
         // contract for background system notifications that surface data payload extras.

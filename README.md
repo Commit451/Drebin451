@@ -2,48 +2,59 @@
 
 [![Download the Android app](https://img.shields.io/badge/Download-APK-4c1)](https://github.com/Commit451/Drebin451/releases/latest/download/Drebin451.apk)
 
-Share a build of your app, game, or project with one link. Upload a DMG, EXE, IPA, APK,
-ZIP or any other single file up to **1 GiB**. For a folder or several files, make a ZIP first.
-Drebin451 distributes the file as uploaded; it doesn't run, unpack, sign or convert it.
+Share your app, game or project with one link. A single **release** can include a DMG, APK,
+IPA, EXE, source ZIP, instructions or any other files. Recipients can pick the file they need
+or choose **Download all (ZIP)** to get the whole release together.
 
-## Share a project
+## Share a release
 
-1. Sign in at [Drebin451.com](https://drebin451.com) or in the Android app. Choose **Upload file**.
-2. For non-APKs, pick a project name, stable project ID and optional version label. For APKs,
-   Drebin451 reads the package, version, label and launcher icon automatically.
-3. Open the project menu to **Add icon**, **Change icon**, **Remove icon** or **Share project**.
-   Anyone with the link can preview the name and icon. Downloads require sign-in.
-4. Choose **Upload version** inside the project next time, even if the filename changes. The project
-   link stays the same. Use a link to a specific release only if you plan to keep that build.
+1. Sign in at [Drebin451.com](https://drebin451.com) or in the Android app. Choose **New release**
+   and pick one or more files. For a folder, ZIP it first.
+2. Choose a stable project ID, a display name, and an optional release name and notes. All platforms
+   use the same project ID. Drebin451 never determines your project or version from a package name.
+3. Choose **Share project** to share the full history, or **Share release** to open a particular
+   release directly. Both links grant project access after sign-in. The public preview shows only
+   the project name and icon.
+4. Use **Add files** inside a release if another platform is ready later. Use **New release** inside
+   the project for the next version. The project link does not change.
 
-Web browsers download all file types. On Android, **Install** is available for APKs and **Save as…**
-for other files. Device-specific packaging and installation requirements still apply.
+A release holds **1–32 files**, each up to **1 GiB**, subject to account storage. The ZIP is generated
+on demand, not stored as an extra copy. An uploaded ZIP stays intact. Android offers **Save as…** for
+every file. Drebin451 does not install, sign or convert distributions.
 
-## Publish a rolling macOS build
+Owners can add, change or remove the project icon. If a release contains an APK, Drebin451 can suggest
+its launcher icon automatically. An unreadable APK icon never prevents publishing, and manual icon
+choices take precedence.
+
+## Keep one rolling release with GitHub Actions
 
 Create an API key in Settings and save it as an Actions secret named `DREBIN_API_KEY`.
-Place this step after the build in your GitHub workflow:
+Collect the files on the publishing runner, then publish them in **one step**:
 
 ```yaml
-- name: Publish the latest Mac build
-  uses: Commit451/drebin451-release@70d60f90dcd5a2790991ebfeda70cc96c3c9bf6a
+- name: Publish the nightly release
+  uses: Commit451/drebin451-release@86b1f68ce44e3a7a20d731a3f21bd83ed0a4ce4a
   with:
     api-key: ${{ secrets.DREBIN_API_KEY }}
-    file-path: dist/MyGame.dmg
-    project-id: my-game-macos
-    project-name: My Game for Mac
+    project-id: my-game-nightly
+    project-name: My Game Nightly
     version-name: "Build ${{ github.run_number }}"
+    files: |
+      dist/MyGame.dmg
+      dist/MyGame.apk
+      dist/MyGame.ipa
+      dist/MyGame.exe
     keep-latest: true
 ```
 
-**`keep-latest` retires every previous build in this project**, not just files with the same
-extension. Give each platform or release channel its own ID if it needs a separate rolling build.
-Omit the flag to keep history, or use `replace-version-id` instead to replace just one build.
-Existing `apk-path` workflows continue to use Android manifest metadata.
+For just a DMG use `files: dist/MyGame.dmg`. Omit `keep-latest` to keep previous releases.
+**`keep-latest: true` retires all earlier releases and their files** for this project after the
+complete new release succeeds. Don't use it in separate platform jobs: each would replace the
+other jobs' files. To add a file later, use `add-to-release-id` instead.
 
-See the [release action](https://github.com/Commit451/drebin451-release) for inputs including `icon-path`
-and `note`, the [build API](docs/builds.md) for upload, download, replacement and deletion examples,
-and [BUILD.md](BUILD.md) for development and verification.
+This is a breaking release. Use the [v2 action](https://github.com/Commit451/drebin451-release)
+with the matching server. See the [release API](docs/builds.md) for uploads, downloads, replacement
+and deletion, and [BUILD.md](BUILD.md) for development and rollout.
 
 ## License
 

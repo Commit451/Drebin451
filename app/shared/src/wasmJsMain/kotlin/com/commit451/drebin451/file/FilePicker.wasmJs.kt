@@ -20,25 +20,29 @@ internal external fun fileToken(): JsString
 @JsFun("token => { window.drebinReleaseFile(token); }")
 internal external fun releaseFile(token: JsString)
 
-@JsFun("(token, iconsOnly) => window.drebinPickFile(token, iconsOnly)")
-private external fun pickFile(token: JsString, iconsOnly: Boolean): Promise<JsString>
+@JsFun("(token, iconsOnly) => window.drebinPickFiles(token, iconsOnly)")
+private external fun pickFiles(token: JsString, iconsOnly: Boolean): Promise<JsString>
 
-@JsFun("(id, url, token, headers) => window.drebinUploadPickedFile(id, url, token, headers)")
-private external fun postFile(
+@JsFun("token => { window.drebinClaimFiles(token); }")
+private external fun claimFiles(token: JsString)
+
+@JsFun("(id, url, token, files, fields) => window.drebinUploadFiles(id, url, token, files, fields)")
+private external fun postFiles(
     id: JsString,
     url: JsString,
     token: JsString,
-    headers: JsString,
+    files: JsString,
+    fields: JsString,
 ): Promise<JsString>
 
 @Serializable
-private data class WebFile(val name: String, val size: Long)
+private data class WebFile(val id: String, val name: String, val size: Long)
 
 @Composable
 internal actual fun rememberFilePicker(
     iconsOnly: Boolean,
     onError: (String) -> Unit,
-    onResult: (PickedFile) -> Unit,
+    onResult: (List<PickedFile>) -> Unit,
 ): () -> Unit {
     val scope = rememberCoroutineScope()
     val result = rememberUpdatedState(onResult)
@@ -47,36 +51,46 @@ internal actual fun rememberFilePicker(
         // even disposal between selection and Promise resumption must release the browser File.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val token = fileToken()
-            var handedOff = false
             try {
-                val raw = pickFile(token, iconsOnly).await().toString()
+                val raw = pickFiles(token, iconsOnly).await().toString()
                 if (raw.isBlank()) return@launch
-                val metadata = Json.decodeFromString<WebFile>(raw)
-                result.value(PickedFile(metadata.name, metadata.size, token.toString()) { releaseFile(token) })
-                handedOff = true
+                val metadata = Json.decodeFromString<List<WebFile>>(raw)
+                val files = metadata.map { file ->
+                    PickedFile(file.name, file.size, file.id) { releaseFile(file.id.toJsString()) }
+                }
+                result.value(files)
+                claimFiles(token)
             } catch (_: Throwable) {
                 ensureActive()
-                onError("Couldn't open that file. Try choosing it again.")
+                onError("Couldn't open the selection. Try choosing the files again.")
             } finally {
-                if (!handedOff) releaseFile(token)
+                releaseFile(token)
             }
         }
     }
 }
 
-internal actual suspend fun uploadPickedFile(
-    picked: PickedFile,
+internal actual suspend fun uploadFiles(
+    body: UploadBody,
     uploadUrl: String,
     bearerToken: String,
-    headers: Map<String, String>,
-    maxBytes: Long,
 ): PlatformUploadResponse {
-    require(picked.sizeBytes in 1L..maxBytes) { "Invalid file size." }
-    val response = postFile(
-        picked.sourceId.toJsString(),
-        uploadUrl.toJsString(),
-        bearerToken.toJsString(),
-        Json.encodeToString(headers).toJsString(),
-    )
-    return Json.decodeFromString(response.await().toString())
+    val files = when (body) {
+        is UploadBody.Icon -> listOf(body.file)
+        is UploadBody.Release -> body.files
+    }
+    val fields = if (body is UploadBody.Release) Json.encodeToString(body.fields) else ""
+    val id = fileToken()
+    try {
+        val response = postFiles(
+            id,
+            uploadUrl.toJsString(),
+            bearerToken.toJsString(),
+            Json.encodeToString(files.map { it.sourceId }).toJsString(),
+            fields.toJsString(),
+        )
+        return Json.decodeFromString(response.await().toString())
+    } finally {
+        releaseFile(id)
+    }
 }

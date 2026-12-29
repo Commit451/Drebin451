@@ -32,11 +32,11 @@ import kotlin.coroutines.cancellation.CancellationException
 /** The dialog and the delete request use the same snapshot, even if another build lands meanwhile. */
 internal class BuildDeletionConfirmation(
     val versions: List<AppVersion>,
-    val title: String = if (versions.size == 1) "Delete build?" else "Delete builds?",
+    val title: String = if (versions.size == 1) "Delete release?" else "Delete releases?",
     val description: String = if (versions.size == 1) {
-        "This permanently deletes this build."
+        "This permanently deletes this release."
     } else {
-        "This permanently deletes these ${versions.size} builds."
+        "This permanently deletes these ${versions.size} releases."
     },
 )
 
@@ -56,10 +56,10 @@ internal fun DeleteBuildsSheet(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            onUnavailable("Couldn't load all builds. Try again.")
+            onUnavailable("Couldn't load all releases. Try again.")
             return@LaunchedEffect
         }
-        if (loaded.all.isEmpty()) onUnavailable("No builds to delete.") else options = loaded
+        if (loaded.all.isEmpty()) onUnavailable("No releases to delete.") else options = loaded
     }
 
     ModalBottomSheet(
@@ -71,7 +71,7 @@ internal fun DeleteBuildsSheet(
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             Text(
-                "Delete builds",
+                "Delete releases",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
@@ -81,7 +81,7 @@ internal fun DeleteBuildsSheet(
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
             } else {
                 val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                val allCount = buildCount(builds.all.size)
+                val allCount = releaseCountLabel(builds.all.size)
                 ListItem(
                     supportingContent = { Text("Remove $allCount and keep the project.") },
                     colors = colors,
@@ -89,7 +89,7 @@ internal fun DeleteBuildsSheet(
                         onSelect(
                             BuildDeletionConfirmation(
                                 versions = builds.all,
-                                title = "Delete all builds?",
+                                title = "Delete all releases?",
                                 description = "This permanently deletes $allCount from \"$appName\". " +
                                     "The project itself will stay.",
                             )
@@ -101,15 +101,15 @@ internal fun DeleteBuildsSheet(
                 ListItem(
                     enabled = hasOtherBuilds,
                     supportingContent = {
-                        Text(if (hasOtherBuilds) "Keep $keep." else "There's only one build.")
+                        Text(if (hasOtherBuilds) "Keep $keep." else "There's only one release.")
                     },
                     colors = colors,
                     onClick = {
-                        val count = buildCount(builds.allButLatest.size)
+                        val count = releaseCountLabel(builds.allButLatest.size)
                         onSelect(
                             BuildDeletionConfirmation(
                                 versions = builds.allButLatest,
-                                title = "Delete all but the latest build?",
+                                title = "Delete all but the latest release?",
                                 description = "This permanently deletes $count from \"$appName\". " +
                                     "Only $keep, uploaded ${formatDateTime(latest.createdAt)}, " +
                                     "will remain.",
@@ -124,5 +124,3 @@ internal fun DeleteBuildsSheet(
         }
     }
 }
-
-private fun buildCount(count: Int) = if (count == 1) "1 build" else "$count builds"

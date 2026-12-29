@@ -147,7 +147,7 @@ private fun CurrentPlanCard(user: User, onViewUsage: () -> Unit) {
     val plan = PlanLimits.normalized(user.plan)
     val quotaBytes = PlanLimits.storageQuotaBytes(plan)
     val progress = if (quotaBytes > 0) {
-        (user.storageUsedBytes.toDouble() / quotaBytes.toDouble()).coerceIn(0.0, 1.0).toFloat()
+        (user.releaseStorageBytes.toDouble() / quotaBytes.toDouble()).coerceIn(0.0, 1.0).toFloat()
     } else {
         0f
     }
@@ -166,7 +166,7 @@ private fun CurrentPlanCard(user: User, onViewUsage: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "${formatSize(user.storageUsedBytes)} of ${formatSize(quotaBytes)} used",
+                    "${formatSize(user.releaseStorageBytes)} of ${formatSize(quotaBytes)} used",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),

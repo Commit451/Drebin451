@@ -6,7 +6,7 @@
     <base href="/">
     <title>Drebin451 — Share Apps, Games &amp; Projects</title>
     <meta name="description"
-          content="Share apps, games and projects with one link. Upload any single file or ZIP, keep version history and let testers download updates.">
+          content="Share apps, games and projects with one link. Group files into releases. Download individual files or get the whole release as a ZIP.">
     <meta name="theme-color" content="#0D1517">
     <link href="https://drebin451.com/" rel="canonical">
 
@@ -14,7 +14,7 @@
     <meta property="og:site_name" content="Drebin451">
     <meta property="og:title" content="Drebin451 — Share Apps, Games &amp; Projects">
     <meta property="og:description"
-          content="Share apps, games and projects with one link. Upload any single file or ZIP, keep version history and let testers download updates.">
+          content="Share apps, games and projects with one link. Group files into releases. Download individual files or get the whole release as a ZIP.">
     <meta property="og:url" content="https://drebin451.com/">
     <meta property="og:image" content="https://drebin451.com/og-image.png">
     <meta property="og:image:secure_url" content="https://drebin451.com/og-image.png">
@@ -27,7 +27,7 @@
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Drebin451 — Share Apps, Games &amp; Projects">
     <meta name="twitter:description"
-          content="Share apps, games and projects with one link. Upload any single file or ZIP, keep version history and let testers download updates.">
+          content="Share apps, games and projects with one link. Group files into releases. Download individual files or get the whole release as a ZIP.">
     <meta name="twitter:image" content="https://drebin451.com/og-image.png">
     <meta name="twitter:image:alt"
           content="Drebin451 — share apps, games and projects with one link.">
@@ -253,11 +253,11 @@
             };
         })();
 
-        // Only small metadata and status values cross the Wasm boundary. The original File is
-        // retained until Kotlin releases it after dismissal, cancellation or the final auth attempt.
+        // Only metadata crosses into Wasm. The browser owns the File handles, FormData and streams.
         (function () {
             const files = new Map();
             const pending = new Map();
+            const destinations = new Map();
             let sequence = 0;
             window.drebinFileToken = () => String(++sequence);
 
@@ -266,46 +266,88 @@
                 if (controller) controller.abort();
                 pending.delete(id);
                 files.delete(id);
+                destinations.delete(id);
             };
 
-            window.drebinPickFile = function (id, iconsOnly) {
+            // Until Kotlin accepts the selection, cancelling the picker releases every child file.
+            window.drebinClaimFiles = id => pending.delete(id);
+            window.drebinPickFiles = function (id, iconsOnly) {
                 return new Promise(function (resolve) {
                     const input = document.createElement('input');
                     input.type = 'file';
-                    input.multiple = false;
+                    input.multiple = !iconsOnly;
                     if (iconsOnly) input.accept = 'image/png,image/jpeg';
                     input.hidden = true;
                     const controller = new AbortController();
                     pending.set(id, controller);
-                    function finish(file) {
-                        if (!pending.delete(id)) return;
+                    const selection = [];
+                    controller.signal.addEventListener('abort', function () {
                         input.remove();
-                        if (file) files.set(id, file);
-                        resolve(file ? JSON.stringify({ name: file.name, size: file.size }) : '');
-                    }
-                    controller.signal.addEventListener('abort', () => finish(null), { once: true });
-                    input.oncancel = () => finish(null);
-                    input.onchange = () => finish(input.files && input.files[0]);
+                        selection.forEach(item => files.delete(item.id));
+                        resolve('');
+                    }, { once: true });
+                    input.oncancel = () => controller.abort();
+                    input.onchange = function () {
+                        if (controller.signal.aborted) return;
+                        for (const file of input.files) {
+                            const key = window.drebinFileToken();
+                            files.set(key, file);
+                            selection.push({ id: key, name: file.name, size: file.size });
+                        }
+                        input.remove();
+                        resolve(selection.length ? JSON.stringify(selection) : '');
+                    };
                     document.body.appendChild(input);
                     input.click();
                 });
             };
 
-            window.drebinUploadPickedFile = async function (id, url, token, headersJson) {
-                const file = files.get(id);
-                if (!file) throw new Error('Please select the file again.');
+            window.drebinUploadFiles = async function (id, url, token, idsJson, fieldsJson) {
+                const selected = JSON.parse(idsJson).map(key => files.get(key));
+                if (!selected.length || selected.some(file => !file)) throw new Error('Select the files again.');
+                const headers = { Authorization: 'Bearer ' + token };
+                let body;
+                if (fieldsJson) {
+                    // Recreate the whole request on auth retry. The browser writes the boundary.
+                    body = new FormData();
+                    for (const [key, value] of Object.entries(JSON.parse(fieldsJson))) body.append(key, value);
+                    for (const file of selected) {
+                        body.append('files', file.slice(0, file.size, 'application/octet-stream'), file.name);
+                    }
+                } else {
+                    // An icon is the only raw upload.
+                    headers['Content-Type'] = 'application/octet-stream';
+                    body = selected[0];
+                }
                 const controller = new AbortController();
                 pending.set(id, controller);
                 try {
-                    const headers = JSON.parse(headersJson);
-                    headers.Authorization = 'Bearer ' + token;
                     const response = await fetch(url, {
-                        method: 'POST', headers, body: file, redirect: 'error', signal: controller.signal
+                        method: 'POST', headers, body, redirect: 'error', signal: controller.signal
                     });
                     return JSON.stringify({ statusCode: response.status, body: await response.text() });
                 } finally {
                     pending.delete(id);
                 }
+            };
+
+            // Ask while the click still has user activation. Keep the destination across a 401,
+            // but don't open it for writing until we have a successful response.
+            window.drebinPrepareDownload = async function (id, name) {
+                if (!window.showSaveFilePicker) return 'ready';
+                const controller = new AbortController();
+                pending.set(id, controller);
+                try {
+                    const handle = await window.showSaveFilePicker({ suggestedName: name });
+                    if (controller.signal.aborted) return 'cancel';
+                    destinations.set(id, handle);
+                } catch (error) {
+                    if (error.name === 'AbortError') return 'cancel';
+                    // File System Access unavailable or restricted: use the browser's downloader.
+                } finally {
+                    pending.delete(id);
+                }
+                return 'ready';
             };
 
             window.drebinDownloadFile = async function (id, url, token, name, size) {
@@ -320,10 +362,28 @@
                         controller.abort();
                         return String(response.status);
                     }
-                    const blob = await response.blob();
-                    if (controller.signal.aborted || !blob.size || (size > 0 && blob.size !== size)) {
-                        throw new Error('Incomplete download.');
+                    function checkSize(bytes) {
+                        if (!bytes || (size > 0 && bytes !== size)) throw new Error('Incomplete download.');
                     }
+                    const destination = destinations.get(id);
+                    if (destination) {
+                        const writable = await destination.createWritable();
+                        let received = 0;
+                        const verify = new TransformStream({
+                            transform(chunk, stream) {
+                                received += chunk.byteLength;
+                                if (size > 0 && received > size) throw new Error('Unexpected download size.');
+                                stream.enqueue(chunk);
+                            },
+                            flush() { checkSize(received); }
+                        });
+                        // pipeTo aborts the temporary output on cancellation, truncation or error.
+                        await response.body.pipeThrough(verify).pipeTo(writable, { signal: controller.signal });
+                        return String(response.status);
+                    }
+                    const blob = await response.blob();
+                    checkSize(blob.size);
+                    controller.signal.throwIfAborted();
                     // Never render user-provided content as a document on the app origin.
                     const href = URL.createObjectURL(blob.slice(0, blob.size, 'application/octet-stream'));
                     const anchor = document.createElement('a');

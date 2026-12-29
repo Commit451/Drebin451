@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 class BuildDeletionOptionsTest {
     @Test
     fun allIncludesUnloadedPagesAndKeepsOnlyOneCopyOfEachId() = runTest {
-        val versions = List(125) { build("id-$it", code = it.toLong()) }
+        val versions = List(125) { build("id-$it", createdAt = it.toLong()) }
         val pages = mapOf(
             null to PaginatedResponse(versions.take(50), "second"),
             "second" to PaginatedResponse(versions.subList(49, 99), "third"),
@@ -27,14 +27,13 @@ class BuildDeletionOptionsTest {
     }
 
     @Test
-    fun latestMatchesHighestVersionCodeThenNewestUploadEvenForRepeatedVersions() {
-        val rollback = build("rollback", code = 8, createdAt = 30)
-        val original = build("original", code = 10, createdAt = 10)
-        val reupload = build("reupload", code = 10, createdAt = 20)
-        val options = BuildDeletionOptions(listOf(rollback, original, reupload))
+    fun latestIsTheNewestReleaseEvenIfAnOlderReleaseHasMoreRecentEdits() {
+        val original = build("original", createdAt = 10).copy(updatedAt = 200)
+        val latest = build("rollback", createdAt = 30)
+        val options = BuildDeletionOptions(listOf(original, latest))
 
-        assertEquals(reupload, options.latest)
-        assertEquals(listOf(rollback, original), options.allButLatest)
+        assertEquals(latest, options.latest)
+        assertEquals(listOf(original), options.allButLatest)
     }
 
     @Test
@@ -83,6 +82,6 @@ class BuildDeletionOptionsTest {
         }
     }
 
-    private fun build(id: String, code: Long = 1, createdAt: Long = 1) =
-        AppVersion(id = id, appId = "app", versionCode = code, createdAt = createdAt)
+    private fun build(id: String, createdAt: Long = 1) =
+        AppVersion(id = id, appId = "app", createdAt = createdAt)
 }

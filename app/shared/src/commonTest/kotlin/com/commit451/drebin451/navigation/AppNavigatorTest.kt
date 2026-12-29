@@ -13,6 +13,21 @@ import kotlin.test.assertTrue
 class AppNavigatorTest {
 
     @Test
+    fun releaseContextOpensTheProjectOnceWhetherArrivingFromHistoryOrALink() {
+        val app = App(id = "app")
+        val detail = AppDetailRoute(app)
+        val release = ReleaseDetailRoute(app, AppVersion(id = "r", appId = app.id))
+        val stack = mutableListOf<AppRoute>(HomeRoute, detail, release)
+        val navigator = AppNavigator(stack, RecordingNavigationHistory(requestBackResult = false))
+        navigator.openProject(app.copy(imageUrl = "fresh"))
+        assertEquals(listOf<AppRoute>(HomeRoute, detail), stack)
+        navigator.pop()
+        navigator.push(release)
+        navigator.openProject(app)
+        assertEquals(listOf<AppRoute>(HomeRoute, release, detail), stack)
+    }
+
+    @Test
     fun push_adds_route_and_browser_history_entry() {
         val history = RecordingNavigationHistory()
         val backStack = mutableListOf<AppRoute>(HomeRoute)
@@ -142,7 +157,7 @@ class AppNavigatorTest {
     @Test
     fun browserForward_restores_routes_popped_by_back() {
         val history = RecordingNavigationHistory()
-        val app = App(id = "app-1", applicationId = "com.example.one")
+        val app = App(id = "app-1", projectId = "com.example.one")
         val backStack = mutableListOf<AppRoute>(HomeRoute, AppDetailRoute(app), SettingsRoute)
         val navigator = AppNavigator(backStack, history)
 
@@ -215,7 +230,7 @@ class AppNavigatorTest {
     fun themedApp_returns_the_app_for_app_scoped_routes() {
         val app = App(
             id = "app-1",
-            applicationId = "com.example.one",
+            projectId = "com.example.one",
             imageUrl = "https://example.com/icon.png"
         )
         val version = AppVersion(id = "version-1", appId = app.id)
@@ -236,7 +251,7 @@ class AppNavigatorTest {
 
     @Test
     fun releaseDetailRoute_instances_are_unique_even_for_the_same_version() {
-        val app = App(id = "app-1", applicationId = "com.example.one")
+        val app = App(id = "app-1", projectId = "com.example.one")
         val version = AppVersion(id = "version-1", appId = app.id)
 
         val first = ReleaseDetailRoute(app, version)

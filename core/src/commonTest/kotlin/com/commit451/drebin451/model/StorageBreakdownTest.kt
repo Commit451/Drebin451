@@ -15,9 +15,9 @@ class StorageBreakdownTest {
             usedBytes = 600,
             apps = listOf(small, large),
             versions = listOf(
-                version(appId = "owner:small", applicationId = "small", bytes = 100),
-                version(appId = "owner:large", applicationId = "large", bytes = 300),
-                version(appId = "owner:large", applicationId = "large", bytes = 200),
+                version(appId = "owner:small", projectId = "small", bytes = 100),
+                version(appId = "owner:large", projectId = "large", bytes = 300),
+                version(appId = "owner:large", projectId = "large", bytes = 200),
             ),
         )
 
@@ -38,7 +38,7 @@ class StorageBreakdownTest {
             plan = PlanIds.FREE,
             usedBytes = 700,
             apps = listOf(app(id = "owner:a", label = "A")),
-            versions = listOf(version(appId = "owner:a", applicationId = "a", bytes = 250)),
+            versions = listOf(version(appId = "owner:a", projectId = "a", bytes = 250)),
         )
 
         assertEquals(700, breakdown.usedBytes)
@@ -53,8 +53,8 @@ class StorageBreakdownTest {
             usedBytes = 50,
             apps = emptyList(),
             versions = listOf(
-                version(appId = "owner:orphan", applicationId = "com.example.orphan", bytes = 50),
-                version(appId = "other:else", applicationId = "else", bytes = 999, ownerUserId = "other"),
+                version(appId = "owner:orphan", projectId = "com.example.orphan", bytes = 50),
+                version(appId = "other:else", projectId = "else", bytes = 999, ownerUserId = "other"),
             ),
         )
 
@@ -77,8 +77,8 @@ class StorageBreakdownTest {
                 app(id = "owner:two", label = "Two"),
             ),
             versions = listOf(
-                version(appId = "owner:one", applicationId = "one", bytes = 80),
-                version(appId = "owner:two", applicationId = "two", bytes = 80),
+                version(appId = "owner:one", projectId = "one", bytes = 80),
+                version(appId = "owner:two", projectId = "two", bytes = 80),
             ),
         )
 
@@ -95,7 +95,7 @@ class StorageBreakdownTest {
             plan = PlanIds.FREE,
             usedBytes = 200,
             apps = listOf(app(id = "owner:one", label = "One")),
-            versions = listOf(version(appId = "owner:one", applicationId = "one", bytes = 100)),
+            versions = listOf(version(appId = "owner:one", projectId = "one", bytes = 100)),
         )
 
         assertEquals(100, breakdown.accountedBytes())
@@ -120,7 +120,7 @@ class StorageBreakdownTest {
 
     private fun app(id: String, label: String) = App(
         id = id,
-        applicationId = id.substringAfter(':'),
+        projectId = id.substringAfter(':'),
         ownerUserId = "owner",
         label = label,
         shareId = "share-$id",
@@ -128,14 +128,14 @@ class StorageBreakdownTest {
 
     private fun version(
         appId: String,
-        applicationId: String,
+        projectId: String,
         bytes: Long,
         ownerUserId: String = "owner",
     ) = AppVersion(
         id = "v-$appId-$bytes",
         appId = appId,
-        applicationId = applicationId,
+        projectId = projectId,
         ownerUserId = ownerUserId,
-        fileSizeBytes = bytes,
+        files = listOf(ReleaseFile(fileSizeBytes = bytes - 1), ReleaseFile(fileSizeBytes = 1)),
     )
 }

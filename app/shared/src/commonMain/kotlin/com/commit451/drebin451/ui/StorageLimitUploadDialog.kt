@@ -7,8 +7,8 @@ import com.commit451.drebin451.api.HttpException
 import io.ktor.http.HttpStatusCode
 
 private const val UploadStorageLimitDialogMessage =
-    "Your file couldn't be uploaded because your account is out of storage. " +
-            "Upgrade your plan to add more space, then try uploading again."
+    "There isn't enough storage for these files. " +
+            "Remove older releases or upgrade your plan, then try again."
 
 internal fun uploadStorageLimitDialogMessage(t: Throwable): String? =
     if (t.paymentRequiredHttpException() != null) UploadStorageLimitDialogMessage else null

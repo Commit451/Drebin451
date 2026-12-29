@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 class AppDeletionCoordinatorTest {
     private val app = App(
         id = "owner:com.example.app",
-        applicationId = "com.example.app",
+        projectId = "com.example.app",
         ownerUserId = "owner",
         label = "Example",
         createdAt = 100,

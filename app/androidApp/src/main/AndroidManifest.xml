@@ -2,11 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Android 13+: required to display the "new version" push notifications. -->
+    <!-- Android 13+: required to display the "new release" push notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Lets the in-app "Install" button hand a downloaded APK to the system installer. The user
-         still confirms each install, and grants this app the "install unknown apps" permission. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
         <intent>
@@ -67,26 +64,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Only our immutable notification PendingIntent can enter the auto-install path.
-             Public links and FCM intents still target the exported MainActivity directly. -->
-        <activity-alias
-            android:name=".SelfUpdate"
-            android:exported="false"
-            android:targetActivity=".MainActivity" />
-
-        <!-- Serves downloaded APKs to the system installer as content:// URIs. The authority
-             (applicationId + ".fileprovider") matches what ApkInstaller builds at runtime. -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-
-        <!-- FCM: receives "new version" pushes for followed apps and posts a deep-linking notification. -->
+        <!-- FCM: receives "new release" pushes for followed apps and posts a deep-linking notification. -->
         <service
             android:name=".push.AppMessagingService"
             android:exported="false">

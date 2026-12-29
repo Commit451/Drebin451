@@ -2,10 +2,10 @@ package com.commit451.drebin451.file
 
 import androidx.compose.runtime.Composable
 
-/** Opens a single-file picker. Cancellation is silent; [onResult] owns the returned handle. */
+/** Pick one icon or any number of release files. [onResult] owns the nonempty selection. */
 @Composable
 internal expect fun rememberFilePicker(
     iconsOnly: Boolean = false,
     onError: (String) -> Unit,
-    onResult: (PickedFile) -> Unit,
+    onResult: (List<PickedFile>) -> Unit,
 ): () -> Unit
