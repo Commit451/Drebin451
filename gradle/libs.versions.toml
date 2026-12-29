@@ -17,6 +17,7 @@ logback = "1.6.8"
 material3 = "1.13.0"
 materialIcons = "1.7.3"
 kmpalette = "4.0.0"
+robolectric = "4.18.1"
 shadow = "9.6.1"
 
 firebaseAdmin = "9.12.0"
@@ -29,6 +30,7 @@ awsSdkKotlin = "1.9.53"
 coil = "3.6.3"
 
 [libraries]
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-testJunit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
@@ -76,7 +78,6 @@ apk-parser = { module = "net.dongliu:apk-parser", version.ref = "apkParser" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-ktor3 = { module = "io.coil-kt.coil3:coil-network-ktor3", version.ref = "coil" }
 kmpalette-core = { module = "com.materialkolor.palette:core", version.ref = "kmpalette" }
-kmpalette-extensions-network = { module = "com.materialkolor.palette:extensions-network", version.ref = "kmpalette" }
 
 # Firebase + auth (client)
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
