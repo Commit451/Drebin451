@@ -58,9 +58,12 @@ internal fun AppShareScreen(route: AppShareRoute) {
     val clipboard = LocalClipboardManager.current
     val share = rememberShareLauncher()
     val app = state.app
-    val appName = app.label.ifBlank { app.applicationId }
-    val link = app.shareId.takeIf { it.isNotBlank() }?.let { ShareLinks.appUrl(it) }
-    val isOwner = app.ownerUserId == UserManager.current()?.uid
+    val appName = app.displayName
+    val link = app.shareId.takeIf { it.isNotBlank() }?.let { shareId ->
+        if (route.releaseId == null) ShareLinks.appUrl(shareId) else ShareLinks.releaseUrl(shareId, route.releaseId)
+    }
+    val user by UserManager.user.collectAsStateWithLifecycle()
+    val isOwner = app.isOwnedBy(user?.uid)
     var confirmRefresh by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.message) {
@@ -76,7 +79,7 @@ internal fun AppShareScreen(route: AppShareRoute) {
                 title = {
                     Column {
                         AppBarTitleText(
-                            text = "Share app",
+                            text = if (route.releaseId == null) "Share project" else "Share release",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -125,7 +128,7 @@ internal fun AppShareScreen(route: AppShareRoute) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                app.applicationId,
+                                if (route.releaseId == null) app.releaseSummary() else releaseCountLabel(app.versionCount),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -140,9 +143,12 @@ internal fun AppShareScreen(route: AppShareRoute) {
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        if (route.releaseId != null) {
+                            Text("Opens “${route.releaseName}”", style = MaterialTheme.typography.titleMedium)
+                        }
                         Text(
                             "Anyone signed in with this link can add \"$appName\" to their Shared tab. " +
-                                    "Only the owner can upload or delete the app.",
+                                    "They can download all releases. Only the owner can change files.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         if (link == null) {
@@ -192,7 +198,7 @@ internal fun AppShareScreen(route: AppShareRoute) {
                     )
                 }
 
-                if (isOwner) {
+                if (isOwner && route.releaseId == null) {
                     OutlinedButton(
                         onClick = { confirmRefresh = true },
                         enabled = !state.refreshingShareId,
@@ -210,7 +216,7 @@ internal fun AppShareScreen(route: AppShareRoute) {
                         }
                     }
                     Text(
-                        "Refreshing the link keeps existing Shared entries, but the previous URL stops working.",
+                        "Refreshing keeps existing Shared entries but revokes all old project and release links.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -225,7 +231,7 @@ internal fun AppShareScreen(route: AppShareRoute) {
             title = { Text("Refresh share link?") },
             text = {
                 Text(
-                    "The current share URL will become invalid immediately. Anyone who already added " +
+                    "All current project and release links will become invalid immediately. Anyone who already added " +
                             "\"$appName\" keeps it in Shared, but the old URL won't work for future opens.",
                 )
             },

@@ -30,7 +30,7 @@ internal fun StorageLimitWarningCard(
     val title = if (isAtLimit) "Storage limit reached" else "Almost out of storage"
     val body = if (isAtLimit) {
         "You've used ${formatSize(status.usedBytes)} of your ${formatSize(status.limitBytes)} " +
-                "storage limit. Upgrade to keep uploading APKs."
+                "storage limit. Upgrade to keep uploading files."
     } else {
         "You have ${formatSize(status.remainingBytes)} left before you hit your " +
                 "${planLabel(status.plan)} storage limit. Upgrade for more space or dismiss this message."

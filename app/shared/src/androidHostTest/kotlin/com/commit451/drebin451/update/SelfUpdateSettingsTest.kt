@@ -1,6 +1,5 @@
 package com.commit451.drebin451.update
 
-import com.commit451.drebin451.share.SelfUpdate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job

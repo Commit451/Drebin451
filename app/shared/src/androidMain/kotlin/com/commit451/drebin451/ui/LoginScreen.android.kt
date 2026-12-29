@@ -85,7 +85,7 @@ actual fun LoginScreen(startOnSignUp: Boolean) {
             Text("Drebin451", style = MaterialTheme.typography.headlineLarge)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Your own private Play Store.\nSign in to upload and share your apps.",
+                "Share your apps, games and projects.\nSign in to share a release.",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )

@@ -122,7 +122,7 @@ internal fun StorageUsageScreen() {
                                 }
                             } else {
                                 item(key = "apps-header") {
-                                    SectionHeader("Apps")
+                                    SectionHeader("Projects")
                                 }
                                 items(
                                     breakdown.apps,
@@ -176,7 +176,7 @@ private fun CounterMismatchCard(breakdown: StorageBreakdown) {
             Text("Usage totals don't match", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Your apps add up to ${formatSize(breakdown.accountedBytes())}, but your account total is " +
+                "Your projects add up to ${formatSize(breakdown.accountedBytes())}, but your account total is " +
                     "${formatSize(breakdown.usedBytes)}. Percentages are hidden until the figures agree.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -202,10 +202,10 @@ private fun AppUsageCard(
     showShare: Boolean,
     onClick: () -> Unit,
 ) {
-    val label = usage.app.label.ifBlank { usage.app.applicationId }
+    val label = usage.app.displayName
     val details = buildList {
-        add(versionCountLabel(usage.versionCount))
-        if (usage.appMissing) add("App record missing")
+        add(releaseCountLabel(usage.versionCount))
+        if (usage.appMissing) add("Project record missing")
         if (showShare) add("${storagePercent(usage.bytes, usedBytes)}% of usage")
     }.joinToString(" • ")
     val progress = storageFraction(usage.bytes, usedBytes)
@@ -259,7 +259,7 @@ private fun EmptyStorage() {
             Text("No uploads yet", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Uploaded APKs will show up here with their storage usage.",
+                "Uploaded files will show up here with their storage usage.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

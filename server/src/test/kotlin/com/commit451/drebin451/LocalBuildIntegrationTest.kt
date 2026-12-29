@@ -1,0 +1,354 @@
+package com.commit451.drebin451
+
+import com.commit451.drebin451.apikey.ApiKeys
+import com.commit451.drebin451.firebase.Firebasis
+import com.commit451.drebin451.model.ApiKey
+import com.commit451.drebin451.model.App
+import com.commit451.drebin451.model.AppVersion
+import com.commit451.drebin451.model.AppSharePreview
+import com.commit451.drebin451.model.RenameProjectRequest
+import com.commit451.drebin451.model.PaginatedResponse
+import com.commit451.drebin451.model.PlanLimits
+import com.commit451.drebin451.model.StorageStatus
+import com.commit451.drebin451.model.StorageBreakdown
+import com.commit451.drebin451.storage.B2ObjectStorage
+import com.google.auth.oauth2.AccessToken
+import com.google.auth.oauth2.GoogleCredentials
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.cloud.FirestoreClient
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.junit.Assume.assumeTrue
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.time.Duration
+import java.util.zip.ZipInputStream
+import java.util.Date
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import javax.imageio.ImageIO
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+/** Opt-in end-to-end check. Only in-memory emulators on loopback; no FCM calls or real credentials. */
+class LocalBuildIntegrationTest {
+    private val uid = "test-${UUID.randomUUID()}"
+    private val http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
+    private lateinit var base: String
+    private lateinit var key: String
+
+    private suspend fun createKey(owner: String): String {
+        Firebasis.getOrCreateUser(owner, "test@example.invalid", "Test")
+        val generated = ApiKeys.generate()
+        Firebasis.createApiKey(ApiKey(id = owner, ownerUserId = owner, tokenHash = generated.tokenHash))
+        return generated.token
+    }
+
+    private fun api(
+        path: String,
+        method: String = "GET",
+        body: ByteArray? = null,
+        token: String? = key,
+        expected: Int = 200,
+        contentType: String = "application/octet-stream",
+    ): HttpResponse<ByteArray> {
+        val request = HttpRequest.newBuilder(URI("$base/$path")).timeout(Duration.ofSeconds(30))
+        if (token != null) request.header("X-API-Key", token)
+        if (body != null) request.header("Content-Type", contentType)
+        request.method(method, body?.let(HttpRequest.BodyPublishers::ofByteArray) ?: HttpRequest.BodyPublishers.noBody())
+        val result = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray())
+        assertEquals(expected, result.statusCode(), "$method $path: ${result.body().decodeToString(0, minOf(500, result.body().size))}")
+        return result
+    }
+
+    private inline fun <reified T> HttpResponse<ByteArray>.json() = Json.decodeFromString<T>(body().decodeToString())
+
+    private fun upload(
+        vararg files: Pair<String, ByteArray>,
+        query: String = "",
+        expected: Int = 200,
+        token: String = key,
+        fields: Map<String, String> = mapOf("projectId" to "game"),
+    ) = api("releases$query", "POST", multipart(files.toList(), fields), token, expected, multipartType.toString())
+
+    private fun checkArchive(response: HttpResponse<ByteArray>, expected: List<Pair<String, ByteArray>>) {
+        assertEquals("application/zip", response.headers().firstValue("Content-Type").get())
+        assertTrue(response.headers().firstValue("Content-Disposition").get().contains(".zip"))
+        ZipInputStream(response.body().inputStream()).use { zip ->
+            for ((name, data) in expected) {
+                assertEquals(name, zip.nextEntry.name)
+                assertContentEquals(data, zip.readBytes())
+            }
+            assertEquals(null, zip.nextEntry)
+        }
+    }
+
+    @Test
+    fun `publish share edit replace delete and download with real local stores`() = runBlocking {
+        assumeTrue(System.getenv("RUN_LOCAL_BUILD_TESTS") == "true")
+        check(System.getenv("FIRESTORE_EMULATOR_HOST").matches(Regex("127\\.0\\.0\\.1:[0-9]+")))
+        check(System.getenv("B2_ENDPOINT").matches(Regex("http://127\\.0\\.0\\.1:[0-9]+")))
+        check(System.getenv("B2_BUCKET") == "demo-drebin-builds")
+        check(System.getenv("B2_KEY_ID") == "testing" && System.getenv("B2_APPLICATION_KEY") == "testing")
+        val firebase = FirebaseApp.initializeApp(FirebaseOptions.builder()
+            .setProjectId("demo-drebin451")
+            .setCredentials(GoogleCredentials.create(AccessToken("owner", Date(System.currentTimeMillis() + 3600000))))
+            .build())
+        val server = embeddedServer(Netty, configure = {
+            configureCloudRunEngine(0, bindHost = "127.0.0.1")
+        }) { configureApi { /* Never send notifications from local tests. */ } }.start(wait = false)
+        try {
+            base = "http://127.0.0.1:${server.engine.resolvedConnectors().single().port}/v1"
+            key = createKey(uid)
+            val recipient = createKey("viewer-$uid")
+            val mac = "Game 你好.dmg" to byteArrayOf(0, 42, -1)
+            val android = "Game.apk" to byteArrayOf(2, 4)
+            val ios = "Game.ipa" to byteArrayOf(5, 6)
+            val win = "Game.exe" to byteArrayOf(8, 10)
+            val linux = "Game-linux" to byteArrayOf(99)
+            val first = upload(mac, android, ios, fields = mapOf("projectId" to "game", "projectName" to "My game",
+                "versionName" to "Preview", "note" to "Release 🎮")).json<AppVersion>()
+            val path = "apps/${first.appId}"
+            val store = B2ObjectStorage()
+            val filePrefix = "releases/files/$uid/"
+            val iconPrefix = "releases/icons/$uid/"
+            fun releases() = api("$path/releases").json<PaginatedResponse<AppVersion>>().items
+            fun app() = api(path).json<App>()
+            fun usage() = api("user/storage").json<StorageStatus>().usedBytes
+            fun root(v: AppVersion) = "$path/releases/${v.id}"
+            fun member(v: AppVersion, index: Int) = "${root(v)}/files/${v.files[index].id}"
+            val share = app().shareId
+            assertEquals("$uid:game", first.appId)
+            assertEquals("Preview", app().latestVersionName)
+            assertEquals("My game", app().label)
+            assertEquals(7L, usage())
+            assertEquals(3, first.files.size)
+            assertTrue(app().imageUrl.isEmpty())
+            assertEquals(7L, api("user/storage/breakdown").json<StorageBreakdown>().apps.single().bytes)
+            val archive = "${root(first)}/download"
+            val single = "${member(first, 0)}/download"
+            for (url in listOf(archive, single)) {
+                api(url, token = recipient, expected = 403)
+                api(url, token = null, expected = 401)
+            }
+            api("app-shares/$share", "POST", token = recipient)
+            val response = api(single, token = recipient)
+            assertContentEquals(mac.second, response.body())
+            assertEquals("nosniff", response.headers().firstValue("X-Content-Type-Options").get())
+            assertTrue(response.headers().firstValue("Content-Disposition").get().contains("Game%20%E4%BD%A0%E5%A5%BD.dmg"))
+            checkArchive(api(archive, token = recipient), listOf(mac, android, ios))
+            api(member(first, 1), "DELETE", token = recipient, expected = 403)
+            api(root(first), "DELETE", token = recipient, expected = 403)
+            val png = ByteArrayOutputStream().apply {
+                ImageIO.write(BufferedImage(3, 2, BufferedImage.TYPE_INT_ARGB), "png", this)
+            }.toByteArray()
+            api("$path/icon", "POST", png, token = recipient, expected = 403)
+            val edited = api("$path/icon", "POST", png).json<App>()
+            val editedAgain = api("$path/icon", "POST", png).json<App>()
+            assertNotEquals(edited.imageUrl, editedAgain.imageUrl)
+            assertEquals(editedAgain.imageUrl, app().imageUrl)
+            assertEquals(3, ImageIO.read(api("app-shares/$share/icon", token = null).body().inputStream()).width)
+            api("$path/icon", "POST", byteArrayOf(42), expected = 400)
+            api("$path/icon", "DELETE", token = recipient, expected = 403)
+            // A rename is a project-only operation. Public previews, owner and recipient views
+            // all pick up the change without republishing or granting the recipient write access.
+            fun rename(name: String, token: String? = key, expected: Int = 200) = api(
+                path, "PATCH", Json.encodeToString(RenameProjectRequest(name)).encodeToByteArray(),
+                token, expected, "application/json",
+            )
+            rename("No login", token = null, expected = 401)
+            rename("Not the owner", token = recipient, expected = 403)
+            rename("    ", expected = 400)
+            rename("two\nlines", expected = 400)
+            rename("x".repeat(129), expected = 400)
+            api(path, "PATCH", """{"projectName":"Other","projectId":"new"}""".encodeToByteArray(),
+                expected = 400, contentType = "application/json")
+            assertEquals(editedAgain, app())
+            val renamed = rename("  Orbit 🎮  ").json<App>()
+            assertEquals(editedAgain.copy(label = "Orbit 🎮"), renamed)
+            assertEquals(renamed, app())
+            assertEquals(renamed, api(path, token = recipient).json<App>())
+            assertEquals(renamed, api("shared-apps", token = recipient).json<PaginatedResponse<App>>().items.single())
+            assertEquals(renamed, api("apps").json<PaginatedResponse<App>>().items.single())
+            assertEquals(AppSharePreview("Orbit 🎮", true), api("app-shares/$share", token = null).json<AppSharePreview>())
+            assertEquals(first, releases().single())
+            assertEquals(7L, usage())
+            checkArchive(api(archive, token = recipient), listOf(mac, android, ios))
+            val add = "?addToReleaseId=${first.id}"
+            upload(win, query = add, token = recipient, expected = 404)
+            upload(mac, query = add, expected = 400)
+            val more = upload(win, linux, query = add).json<AppVersion>()
+            assertEquals(first.id, more.id)
+            assertEquals(first.note, more.note)
+            assertEquals(1, app().versionCount)
+            assertEquals(10L, usage())
+            val mac2 = "Game 2.dmg" to byteArrayOf(6)
+            val swapped = upload(mac2, query = "$add&replaceFileId=${first.files.first().id}").json<AppVersion>()
+            assertEquals(more.files.drop(1), swapped.files.drop(1))
+            api(single, expected = 404)
+            checkArchive(api(archive), listOf(mac2, android, ios, win, linux))
+            api(member(swapped, 4), "DELETE")
+            assertEquals(7L, usage())
+            val second = upload(ios, win).json<AppVersion>()
+            assertEquals(11L, usage())
+            upload(linux, query = add)
+            assertEquals(second.id, releases().first().id)
+            assertEquals(12L, usage())
+            upload(linux, query = "?replaceReleaseId=${UUID.randomUUID()}", expected = 404)
+            upload(mac, "bad" to byteArrayOf(), query = "?keepLatest=true", expected = 400)
+            val truncated = multipart(listOf(mac, win)).let { it.copyOf(it.size - 6) }
+            api("releases?keepLatest=true", "POST", truncated, expected = 400, contentType = multipartType.toString())
+            assertEquals(listOf(second.id, first.id), releases().map { it.id })
+            assertEquals(7, store.list(filePrefix).size)
+            assertEquals(12L, usage())
+            // Simulate a full quota. Reject growth; allow same-size and smaller replacements.
+            val userDoc = FirestoreClient.getFirestore().collection("users").document(uid)
+            userDoc.update("releaseStorageBytes", PlanLimits.FREE_STORAGE_BYTES).get()
+            upload("large.dmg" to ByteArray(13), query = "?keepLatest=true", expected = 402)
+            assertEquals(PlanLimits.FREE_STORAGE_BYTES, usage())
+            checkArchive(api(archive), listOf(mac2, android, ios, win, linux))
+            val replaced = upload(win, ios, query = "?replaceReleaseId=${second.id}")
+            assertEquals("replace", replaced.headers().firstValue(UPLOAD_POLICY).get())
+            assertEquals(PlanLimits.FREE_STORAGE_BYTES, usage())
+            userDoc.update("releaseStorageBytes", 12L).get()
+            api(root(second), expected = 404)
+            assertEquals(2, releases().size)
+            val candidates = listOf(mac, win).map { platform -> async(Dispatchers.IO) {
+                val result = upload(platform, ios, query = "?keepLatest=true")
+                assertEquals("keep-latest", result.headers().firstValue(UPLOAD_POLICY).get())
+                result.json<AppVersion>()
+            } }.awaitAll()
+            val latest = releases().single()
+            assertTrue(candidates.any { it.id == latest.id })
+            assertEquals(share, app().shareId)
+            assertEquals(editedAgain.imageUrl, app().imageUrl)
+            assertEquals(renamed.label, app().label)
+            assertEquals(1, app().versionCount)
+            assertEquals(latest.totalBytes, usage())
+            assertEquals(2, store.list(filePrefix).size)
+            assertEquals(1, store.list(iconPrefix).size)
+            api(archive, expected = 404)
+            api("$path/icon", "DELETE")
+            api("app-shares/$share/icon", token = null, expected = 404)
+            assertTrue(store.list(iconPrefix).isEmpty())
+            System.getenv("DREBIN_ACTION_ENTRY")?.let { entry ->
+                val actionFiles = listOf(mac, android, ios, "readme.txt" to "hello".encodeToByteArray())
+                runAction(entry, actionFiles, png)
+                val published = releases().single()
+                assertEquals("CI build", published.versionName)
+                assertEquals("Game from CI", app().label)
+                assertEquals(share, app().shareId)
+                assertTrue(app().imageUrl.isNotEmpty())
+                assertEquals(actionFiles.size, store.list(filePrefix).size)
+                checkArchive(api("${root(published)}/download", token = recipient), actionFiles)
+                runAction(entry, listOf(win), addTo = published.id)
+                checkArchive(api("${root(published)}/download"), actionFiles + win)
+                runAction(entry, listOf(mac2), addTo = published.id, replaceFile = published.files.first().id)
+                checkArchive(api("${root(published)}/download"), listOf(mac2) + actionFiles.drop(1) + win)
+                runAction(entry, listOf(mac, ios), replaceRelease = published.id)
+                val replacedByAction = releases().single()
+                assertNotEquals(published.id, replacedByAction.id)
+                checkArchive(api("${root(replacedByAction)}/download"), listOf(mac, ios))
+            }
+            val last = releases().single()
+            api(root(last), "DELETE", expected = 204)
+            assertTrue(releases().isEmpty())
+            assertEquals(0L, usage())
+            assertEquals(share, app().shareId)
+            api(path, "DELETE", expected = 204)
+            // Reusing a deleted project ID must not re-grant access to its old recipients.
+            val recreated = upload(linux).json<AppVersion>()
+            assertNotEquals(share, app().shareId)
+            api("${root(recreated)}/download", token = recipient, expected = 403)
+            assertTrue(api("shared-apps", token = recipient).json<PaginatedResponse<App>>().items.isEmpty())
+            api(path, "DELETE", expected = 204)
+            System.getenv("DREBIN_TEST_APK")?.let { apkPath ->
+                val apk = "Not the project name.apk" to File(apkPath).readBytes()
+                val bundle = upload(mac, apk, ios).json<AppVersion>()
+                assertEquals("game", app().projectId)
+                assertEquals("game", app().label)
+                assertTrue(app().imageUrl.isNotBlank(), "Expected a raster icon in the debug APK")
+                assertContentEquals(apk.second, api("${member(bundle, 1)}/download").body())
+                val custom = api("$path/icon", "POST", png).json<App>()
+                val next = upload(apk, query = "?keepLatest=true").json<AppVersion>()
+                assertEquals(custom.imageUrl, app().imageUrl)
+                assertEquals(custom.shareId, app().shareId)
+                assertEquals(1, app().versionCount)
+                assertEquals(apk.second.size.toLong(), usage())
+                api(member(next, 0), "DELETE", expected = 400)
+                // Two APKs with the same manifest and different names are distinct distributions.
+                System.getenv("DREBIN_ACTION_ENTRY")?.let { action ->
+                    val two = listOf(apk, "second.apk" to apk.second)
+                    runAction(action, two)
+                    assertEquals(two.map { it.first }, releases().single().files.map { it.fileName })
+                    assertEquals(apk.second.size * 2L, usage())
+                }
+                api(path, "DELETE", expected = 204)
+                assertEquals(0, usage())
+            }
+            assertTrue(store.list(filePrefix).isEmpty())
+            assertTrue(store.list(iconPrefix).isEmpty())
+        } finally {
+            server.stop(0, 2000)
+            firebase.delete()
+            http.close()
+        }
+    }
+
+    private fun runAction(
+        entry: String,
+        files: List<Pair<String, ByteArray>>,
+        png: ByteArray? = null,
+        addTo: String? = null,
+        replaceFile: String? = null,
+        replaceRelease: String? = null,
+    ) {
+        val dir = Files.createTempDirectory("drebin-action-").toFile()
+        try {
+            files.forEach { (name, data) -> File(dir, name).writeBytes(data) }
+            val builder = ProcessBuilder("node", File(entry).absolutePath).directory(dir).redirectErrorStream(true)
+            builder.environment().apply {
+                clear()
+                put("INPUT_API-URL", base)
+                put("INPUT_API-KEY", key)
+                put("INPUT_PROJECT-ID", "game")
+                put("INPUT_FILES", files.joinToString("\n") { it.first })
+                if (addTo != null) {
+                    put("INPUT_ADD-TO-RELEASE-ID", addTo)
+                    if (replaceFile != null) put("INPUT_REPLACE-FILE-ID", replaceFile)
+                } else if (replaceRelease != null) {
+                    put("INPUT_REPLACE-RELEASE-ID", replaceRelease)
+                } else {
+                    put("INPUT_PROJECT-NAME", "Game from CI")
+                    put("INPUT_VERSION-NAME", "CI build")
+                    put("INPUT_KEEP-LATEST", "true")
+                }
+                if (png != null) {
+                    File(dir, "icon.png").writeBytes(png)
+                    put("INPUT_ICON-PATH", "icon.png")
+                }
+                put("INPUT_TIMEOUT-SECONDS", "20")
+            }
+            val process = builder.start()
+            if (!process.waitFor(30, TimeUnit.SECONDS)) process.destroyForcibly()
+            assertEquals(0, process.exitValue(), process.inputStream.bufferedReader().readText())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+}

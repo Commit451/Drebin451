@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -37,7 +36,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
@@ -66,9 +64,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.commit451.drebin451.auth.UserManager
-import com.commit451.drebin451.file.InstallPhase
-import com.commit451.drebin451.file.rememberApkInstaller
-import com.commit451.drebin451.file.rememberApkPicker
+import com.commit451.drebin451.file.FileDownloader
+import com.commit451.drebin451.file.MAX_NOTE_LENGTH
+import com.commit451.drebin451.file.rememberFileDownloader
+import com.commit451.drebin451.file.rememberFilePicker
 import com.commit451.drebin451.follow.isPushSupported
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.navigation.AppDetailRoute
@@ -87,13 +86,15 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     val state by vm.state.collectAsStateWithLifecycle()
     val app = state.app
     val snackbarHostState = remember { SnackbarHostState() }
-    val launchPicker = rememberApkPicker { picked -> picked?.let { vm.upload(it) } }
-    val installer = rememberApkInstaller()
+    val launchPicker = rememberReleasePicker(target = app, onError = vm::notify, onUpload = vm::upload)
+    val launchIconPicker = rememberFilePicker(iconsOnly = true, onError = vm::notify) { vm.updateIcon(it.single()) }
+    val downloader = rememberFileDownloader(vm::notify)
     // Owner-only actions (upload/delete) are hidden for shared apps — any signed-in user can view
-    // and install/download, but only the owner manages uploads. Shared users can remove the app from
+    // and download, but only the owner manages uploads. Shared users can remove the app from
     // their own Shared collection.
-    val currentUid = UserManager.current()?.uid
-    val isOwner = app.ownerUserId == currentUid
+    val user by UserManager.user.collectAsStateWithLifecycle()
+    val isOwner = app.isOwnedBy(user?.uid)
+    var confirmRemoveIcon by remember(app.id) { mutableStateOf(false) }
     // Following is available wherever push is (Android) — owners included, since uploads can come
     // from CI / the API, not just from this device. Hidden on web (no push there).
     val showFollow = isPushSupported()
@@ -109,11 +110,13 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     var pendingDeletion by remember(app.id) { mutableStateOf<BuildDeletionConfirmation?>(null) }
 
     // Dismiss the current overlay or selection before allowing Back to leave the detail route.
-    val shouldIntercept = selection.active || showDeleteBuilds || pendingDeletion != null
-    DisposableEffect(navigator, shouldIntercept) {
+    val renaming = isOwner && state.renameDraft != null
+    val shouldIntercept = renaming || selection.active || showDeleteBuilds || pendingDeletion != null
+    DisposableEffect(navigator, shouldIntercept, renaming) {
         val removeInterceptor = if (shouldIntercept) {
             navigator.interceptBack {
                 when {
+                    renaming -> vm.editName(null)
                     pendingDeletion != null -> pendingDeletion = null
                     showDeleteBuilds -> showDeleteBuilds = false
                     else -> selection = selection.clear()
@@ -133,23 +136,13 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
         }
     }
 
-    route.selfUpdate?.let { SelfUpdateEffect(it, state, installer, vm::notify) }
-
-    // Surface install failures (download error, or the unknown-sources permission left off).
-    LaunchedEffect(installer.state) {
-        val install = installer.state
-        if (install.phase == InstallPhase.Error && install.message.isNotBlank()) {
-            snackbarHostState.showSnackbar(install.message)
-        }
-    }
-
     // An owned app is removed optimistically; deletion finishes outside this route's lifetime.
     LaunchedEffect(state.deleted) {
         if (state.deleted) navigator.popIgnoringInterceptor()
     }
 
     // Refreshes and successful deletes can remove rows while selection mode is open. Keep only
-    // currently loaded builds so the contextual count and Delete action never target stale rows.
+    // currently loaded releases so the contextual count and Delete action never target stale rows.
     LaunchedEffect(state.versions) {
         selection = selection.retainAvailable(state.versions.mapTo(mutableSetOf()) { it.id })
     }
@@ -180,12 +173,12 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 AppBarTitleText(
-                                    text = app.label.ifBlank { app.applicationId },
+                                    text = app.displayName,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 AppBarSubtitleText(
-                                    text = app.applicationId,
+                                    text = app.releaseSummary(),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -216,7 +209,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                             },
                             enabled = selectableVersionIds.any { it !in selection.versionIds },
                         ) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "Select all builds")
+                            Icon(Icons.Default.SelectAll, contentDescription = "Select all releases")
                         }
                         IconButton(
                             onClick = {
@@ -226,7 +219,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                 }
                             },
                         ) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete selected builds")
+                            Icon(Icons.Default.Delete, contentDescription = "Delete selected releases")
                         }
                     } else {
                         if (showFollow) {
@@ -264,14 +257,14 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                         }
                         Box {
                             IconButton(onClick = { appMenuExpanded = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "App options")
+                                Icon(Icons.Default.MoreVert, contentDescription = "Project options")
                             }
                             DropdownMenu(
                                 expanded = appMenuExpanded,
                                 onDismissRequest = { appMenuExpanded = false },
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Share app") },
+                                    text = { Text("Share project") },
                                     onClick = {
                                         appMenuExpanded = false
                                         navigator.push(AppShareRoute(app))
@@ -279,7 +272,41 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                 )
                                 if (isOwner) {
                                     DropdownMenuItem(
-                                        text = { Text("Delete builds") },
+                                        enabled = state.canEditProject(user?.uid),
+                                        text = { Text("Rename project") },
+                                        onClick = {
+                                            appMenuExpanded = false
+                                            vm.editName(app.displayName)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        enabled = state.canEditProject(user?.uid),
+                                        text = {
+                                            Column {
+                                                Text(if (app.imageUrl.isBlank()) "Add icon" else "Change icon")
+                                                Text(
+                                                    "PNG/JPEG • 2 MiB • 2048 × 2048 max",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            appMenuExpanded = false
+                                            launchIconPicker()
+                                        },
+                                    )
+                                    if (app.imageUrl.isNotBlank()) {
+                                        DropdownMenuItem(
+                                            enabled = state.canEditProject(user?.uid),
+                                            text = { Text("Remove icon") },
+                                            onClick = {
+                                                appMenuExpanded = false
+                                                confirmRemoveIcon = true
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Delete releases") },
                                         enabled = state.versions.isNotEmpty() && !state.loading &&
                                             !state.refreshing && !state.uploading &&
                                             state.deletingVersionIds.isEmpty(),
@@ -289,7 +316,8 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Delete app") },
+                                        text = { Text("Delete project") },
+                                        enabled = state.canEditProject(user?.uid),
                                         onClick = {
                                             appMenuExpanded = false
                                             confirmDeleteApp = true
@@ -297,7 +325,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                     )
                                 } else {
                                     DropdownMenuItem(
-                                        text = { Text("Delete from Shared") },
+                                        text = { Text("Remove from Shared") },
                                         onClick = {
                                             appMenuExpanded = false
                                             confirmDeleteShared = true
@@ -312,11 +340,11 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
             )
         },
         floatingActionButton = {
-            if (isOwner && !selection.active) {
+            if (isOwner && !selection.active && !state.updatingProject) {
                 ExtendedFloatingActionButton(
-                    onClick = { if (!state.uploading) launchPicker() },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text(if (state.uploading) "Uploading…" else "Upload version") },
+                    onClick = { if (state.uploading) vm.cancelUpload() else launchPicker() },
+                    icon = { Icon(if (state.uploading) Icons.Filled.Close else Icons.Filled.Add, null) },
+                    text = { Text(if (state.uploading) "Cancel upload" else "New release") },
                     shape = DrebinFabShape,
                     containerColor = DrebinFabContainerColor(),
                     contentColor = DrebinFabContentColor(),
@@ -327,7 +355,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     ) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val horizontalMargin = ContentLayout.horizontalMargin(maxWidth)
-            if (state.uploading) {
+            if (state.uploading || state.updatingProject) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
             }
             if (state.loading) {
@@ -339,7 +367,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (state.versions.isEmpty()) {
-                        EmptyVersions()
+                        EmptyVersions(isOwner)
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -357,12 +385,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                     deleting = version.id in state.deletingVersionIds,
                                     selectionMode = selection.active,
                                     selected = version.id in selection.versionIds,
-                                    installSupported = installer.supported,
-                                    installActionLabel = installer.actionLabel,
-                                    installBusyLabel = installer.busyLabel,
-                                    installing = installer.state.versionId == version.id &&
-                                            (installer.state.phase == InstallPhase.Downloading ||
-                                                    installer.state.phase == InstallPhase.Installing),
+                                    downloader = downloader,
                                     onOpen = {
                                         navigator.push(
                                             ReleaseDetailRoute(
@@ -371,7 +394,6 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                             )
                                         )
                                     },
-                                    onInstall = { installer.install(version) },
                                     onToggleSelection = {
                                         selection = selection.toggle(version.id)
                                     },
@@ -428,13 +450,59 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
         )
     }
 
+    if (renaming) {
+        DrebinAlertDialog(
+            onDismissRequest = { vm.editName(null) },
+            title = { Text("Rename project") },
+            text = {
+                OutlinedTextField(
+                    value = state.renameDraft.orEmpty(),
+                    onValueChange = vm::editName,
+                    enabled = !state.updatingProject,
+                    label = { Text("Project name") },
+                    singleLine = true,
+                    isError = state.nameProblem != null || state.renameError != null,
+                    supportingText = {
+                        Text(state.nameProblem ?: state.renameError ?: "Your releases and share links won’t change.")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = state.canSaveName, onClick = vm::saveName) {
+                    Text(if (state.updatingProject) "Saving…" else "Save")
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !state.updatingProject, onClick = { vm.editName(null) }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (isOwner && confirmRemoveIcon) {
+        DrebinAlertDialog(
+            onDismissRequest = { confirmRemoveIcon = false },
+            title = { Text("Remove icon?") },
+            text = { Text("${app.displayName} will use the default project icon.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemoveIcon = false
+                    vm.updateIcon(null)
+                }) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoveIcon = false }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (confirmDeleteApp) {
-        val name = app.label.ifBlank { app.applicationId }
+        val name = app.displayName
         val count = app.versionCount
-        val versionsLabel = if (count == 1) "1 version" else "$count versions"
+        val versionsLabel = releaseCountLabel(count)
         DrebinAlertDialog(
             onDismissRequest = { confirmDeleteApp = false },
-            title = { Text("Delete app?") },
+            title = { Text("Delete project?") },
             text = {
                 Text("This permanently deletes \"$name\" and its $versionsLabel. This can't be undone.")
             },
@@ -451,18 +519,18 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     }
 
     if (confirmDeleteShared) {
-        val name = app.label.ifBlank { app.applicationId }
+        val name = app.displayName
         DrebinAlertDialog(
             onDismissRequest = { confirmDeleteShared = false },
-            title = { Text("Delete shared app?") },
+            title = { Text("Remove shared project?") },
             text = {
-                Text("\"$name\" will be removed from your Shared tab. The owner's app is untouched.")
+                Text("\"$name\" will be removed from your Shared tab. The owner's files won't change.")
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDeleteShared = false
                     vm.deleteSharedApp()
-                }) { Text("Delete") }
+                }) { Text("Remove") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDeleteShared = false }) { Text("Cancel") }
@@ -472,7 +540,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
 
     if (showDeleteBuilds && isOwner) {
         DeleteBuildsSheet(
-            appName = app.label.ifBlank { app.applicationId },
+            appName = app.displayName,
             loadOptions = vm::loadBuildDeletionOptions,
             onSelect = {
                 showDeleteBuilds = false
@@ -505,11 +573,11 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     }
 
     versionPendingDelete?.let { version ->
-        val name = version.versionName.ifBlank { version.fileName }
+        val name = releaseTitle(version)
         DrebinAlertDialog(
             onDismissRequest = { versionPendingDelete = null },
-            title = { Text("Delete version?") },
-            text = { Text("This permanently deletes \"$name\". This can't be undone.") },
+            title = { Text("Delete release?") },
+            text = { Text("This permanently deletes \"$name\" and ${fileCountLabel(version.files.size)}. This can't be undone.") },
             confirmButton = {
                 TextButton(onClick = {
                     vm.deleteVersion(version)
@@ -534,11 +602,11 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     }
 
     versionPendingNoteDelete?.let { version ->
-        val name = version.versionName.ifBlank { version.fileName }
+        val name = releaseTitle(version)
         DrebinAlertDialog(
             onDismissRequest = { versionPendingNoteDelete = null },
             title = { Text("Delete note?") },
-            text = { Text("This clears the note for \"$name\". The APK version will stay available.") },
+            text = { Text("This clears the note for \"$name\". All files will stay available.") },
             confirmButton = {
                 TextButton(onClick = {
                     vm.deleteVersionNote(version)
@@ -565,12 +633,14 @@ private fun EditVersionNoteDialog(
         title = { Text(if (version.note.isBlank()) "Add note" else "Edit note") },
         text = {
             Column {
-                Text("Notes are shown on this APK version and can be changed later.")
+                Text("Notes are shown with this release and can be changed later.")
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
                     label = { Text("Note") },
+                    isError = note.length > MAX_NOTE_LENGTH,
+                    supportingText = { Text("${note.length}/$MAX_NOTE_LENGTH") },
                     minLines = 4,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
@@ -578,7 +648,7 @@ private fun EditVersionNoteDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(note) }) { Text("Save") }
+            TextButton(enabled = note.length <= MAX_NOTE_LENGTH, onClick = { onSave(note) }) { Text("Save") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -594,12 +664,8 @@ private fun VersionCard(
     deleting: Boolean,
     selectionMode: Boolean,
     selected: Boolean,
-    installSupported: Boolean,
-    installActionLabel: String,
-    installBusyLabel: String,
-    installing: Boolean,
+    downloader: FileDownloader,
     onOpen: () -> Unit,
-    onInstall: () -> Unit,
     onToggleSelection: () -> Unit,
     onLongClick: (() -> Unit)?,
     onEditNote: () -> Unit,
@@ -623,7 +689,7 @@ private fun VersionCard(
         enabled = !deleting,
         onClick = if (selectionMode) onToggleSelection else onOpen,
         onLongClick = onLongClick,
-        onLongClickLabel = "Select build",
+        onLongClickLabel = "Select release",
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(
@@ -651,12 +717,19 @@ private fun VersionCard(
                 } else if (!selectionMode && (canEditNote || canDelete)) {
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
-                            Icon(Icons.Default.MoreHoriz, contentDescription = "Version options")
+                            Icon(Icons.Default.MoreHoriz, contentDescription = "Release options")
                         }
                         DropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("Manage files") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpen()
+                                },
+                            )
                             if (canEditNote) {
                                 DropdownMenuItem(
                                     text = { Text(if (version.note.isBlank()) "Add note" else "Edit note") },
@@ -677,7 +750,7 @@ private fun VersionCard(
                             }
                             if (canDelete) {
                                 DropdownMenuItem(
-                                    text = { Text("Delete") },
+                                    text = { Text("Delete release") },
                                     onClick = {
                                         menuExpanded = false
                                         onDelete()
@@ -699,56 +772,31 @@ private fun VersionCard(
                 )
             }
             Spacer(Modifier.height(2.dp))
-            // Created time is the API/Firestore timestamp for this uploaded APK row.
             Text(
-                "Created ${formatRelativeTime(version.createdAt)}",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "${version.fileName} • ${formatSize(version.fileSizeBytes)}",
+                "${version.fileSummary()} • Created ${formatRelativeTime(version.createdAt)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (installSupported && !selectionMode && !deleting) {
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // Android installs; web downloads because browsers can't install APKs directly.
-                    Button(onClick = onInstall, enabled = !installing) {
-                        if (installing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = LocalContentColor.current,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(installBusyLabel)
-                        } else {
-                            Text(installActionLabel)
-                        }
-                    }
-                }
+            if (!selectionMode && !deleting) {
+                Spacer(Modifier.height(10.dp))
+                ReleaseFiles(version, downloader)
             }
         }
     }
 }
 
 @Composable
-private fun EmptyVersions(modifier: Modifier = Modifier) {
-    // Scrollable so the pull-to-refresh gesture registers even when there are no versions to show.
+private fun EmptyVersions(isOwner: Boolean, modifier: Modifier = Modifier) {
+    // Scrollable so the pull-to-refresh gesture registers even when there are no releases to show.
     Box(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("No versions yet", style = MaterialTheme.typography.titleMedium)
+            Text("No releases yet", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Tap \"Upload version\" to add one.",
+                if (isOwner) "Choose one or more files to create a release." else "New uploads will appear here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -93,7 +93,7 @@ internal fun ShareLandingScreen(target: ShareTarget) {
                         "This link is no longer available. Ask the person who shared it for a new link."
                     )
                     SharePreviewState.Failed -> {
-                        Text("Couldn’t load the shared app. Check your connection and try again.")
+                        Text("Couldn’t load the shared project. Check your connection and try again.")
                         OutlinedButton(onClick = { retry++ }) { Text("Try again") }
                     }
                     is SharePreviewState.Ready -> ShareInvitation(target, result.preview)
@@ -113,12 +113,12 @@ private fun ShareInvitation(target: ShareTarget, preview: AppSharePreview) {
         AppIcon(if (preview.hasIcon) Api.shareIconUrl(target.shareId) else "", null, size = 64.dp)
         SelectionContainer(Modifier.weight(1f)) {
             Text(
-                preview.label.ifBlank { "Shared app" }, style = MaterialTheme.typography.headlineMedium,
+                preview.label.ifBlank { "Shared project" }, style = MaterialTheme.typography.headlineMedium,
                 maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
         }
     }
-    val item = if (target is ShareTarget.Release) "release" else "app"
+    val item = if (target is ShareTarget.Release) "release" else "project"
     Text("Sign in or create an account to view this shared $item in your browser or on Android.")
     Button(onClick = { navigator.push(LoginRoute()) }, modifier = action) {
         Text("Sign in on the web")

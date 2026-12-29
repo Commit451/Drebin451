@@ -59,7 +59,7 @@ internal fun DebugScreen() {
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "These are the same cards Home shows when the signed-in account " +
-                                    "is within 50 MB of its storage limit or has reached it.",
+                                    "is within 50 MiB of its storage limit or has reached it.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

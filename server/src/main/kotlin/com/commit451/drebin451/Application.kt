@@ -1,21 +1,20 @@
 package com.commit451.drebin451
 
 import com.commit451.drebin451.apikey.ApiKeys
-import com.commit451.drebin451.apk.parseApk
 import com.commit451.drebin451.firebase.ApiKeyHeader
+import com.commit451.drebin451.firebase.BuildNotFound
 import com.commit451.drebin451.firebase.Firebasis
-import com.commit451.drebin451.firebase.Messenger
+import com.commit451.drebin451.firebase.ProjectForbidden
+import com.commit451.drebin451.firebase.ProjectNotFound
+import com.commit451.drebin451.firebase.Publication
 import com.commit451.drebin451.firebase.StorageQuotaExceededException
-import com.commit451.drebin451.firebase.apkStoragePath
 import com.commit451.drebin451.firebase.passwordResetRateLimiter
 import com.commit451.drebin451.firebase.requireFirebaseUser
-import com.commit451.drebin451.firebase.requireUploader
 import com.commit451.drebin451.firebase.requireUser
 import com.commit451.drebin451.model.ApiKey
 import com.commit451.drebin451.model.ApiKeyCreated
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppSharePreview
-import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.BatchDeleteVersionsRequest
 import com.commit451.drebin451.model.BatchDeleteVersionsResponse
 import com.commit451.drebin451.model.BillingPrice
@@ -23,18 +22,16 @@ import com.commit451.drebin451.model.CreateApiKeyRequest
 import com.commit451.drebin451.model.PasswordResetRequest
 import com.commit451.drebin451.model.PlanIds
 import com.commit451.drebin451.model.PlanLimits
+import com.commit451.drebin451.model.RenameProjectRequest
 import com.commit451.drebin451.model.VersionNote
 import com.commit451.drebin451.model.storageStatus
 import com.commit451.drebin451.storage.StoredObject
 import com.commit451.drebin451.stripe.StripeBilling
 import com.commit451.drebin451.stripe.StripePlanReconciliationReport
-import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.content.PartData
-import io.ktor.http.content.forEachPart
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
@@ -51,7 +48,6 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.contentType
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveChannel
-import io.ktor.server.request.receiveMultipart
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
@@ -63,23 +59,14 @@ import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.routing
-import io.ktor.utils.io.readRemaining
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.readByteArray
 import kotlinx.serialization.json.Json
-import java.nio.file.Files
 import java.security.MessageDigest
-import java.util.Base64
 import java.util.UUID
 
 /** Upper bound on the free-text note stored per upload, to keep version rows small. */
 internal const val MAX_NOTE_LENGTH = 2000
-internal const val MAX_MULTIPART_PARTS = 2
-internal const val LEGACY_MULTIPART_MAX_REQUEST_BYTES = 40L * 1024 * 1024
-internal const val ApkFileNameBase64Header = "X-Apk-File-Name-Base64"
-internal const val UploadNoteBase64Header = "X-Upload-Note-Base64"
 
 internal const val STORAGE_QUOTA_EXCEEDED_ERROR_MESSAGE =
     "Storage limit exceeded, please update your plan to continue uploading"
@@ -110,7 +97,11 @@ internal fun isAuthorizedCronSecret(presented: String?, configured: String?): Bo
     )
 }
 
-internal fun normalizeVersionNote(note: String): String = note.trim().take(MAX_NOTE_LENGTH)
+internal fun normalizeVersionNote(note: String): String {
+    val text = note.trim()
+    return if (text.codePointCount(0, text.length) <= MAX_NOTE_LENGTH) text
+    else text.substring(0, text.offsetByCodePoints(0, MAX_NOTE_LENGTH))
+}
 
 internal fun normalizedBatchVersionIds(versionIds: List<String>): List<String> {
     require(versionIds.isNotEmpty()) { "Select at least one build to delete." }
@@ -122,32 +113,8 @@ internal fun normalizedBatchVersionIds(versionIds: List<String>): List<String> {
     return normalized.distinct()
 }
 
-internal fun decodeUploadHeader(value: String?, maxBytes: Int): String {
-    if (value.isNullOrBlank()) return ""
-    val bytes = try {
-        Base64.getDecoder().decode(value)
-    } catch (t: IllegalArgumentException) {
-        throw IllegalArgumentException("Invalid base64 upload header", t)
-    }
-    require(bytes.size <= maxBytes) { "Upload header is too large" }
-    return bytes.toString(Charsets.UTF_8)
-}
-
-internal fun safeUploadFileName(value: String): String = value
-    .substringAfterLast('/')
-    .substringAfterLast('\\')
-    .map { if (it.isISOControl()) '_' else it }
-    .joinToString("")
-    .trim()
-    .ifBlank { "app.apk" }
-
-internal fun newVersionPushBody(versionName: String, versionCode: Long, note: String): String {
-    val versionLabel = if (versionName.isNotBlank()) {
-        "Version $versionName ($versionCode)"
-    } else {
-        "Build $versionCode"
-    }
-    val base = "$versionLabel is available"
+internal fun newVersionPushBody(versionName: String, note: String): String {
+    val base = "${versionName.ifBlank { "A new release" }} is available"
     val normalizedNote = normalizeVersionNote(note)
     return if (normalizedNote.isBlank()) base else "$base\n$normalizedNote"
 }
@@ -180,16 +147,18 @@ fun main() {
 }
 
 /** Cloud Run forwards end-to-end HTTP/2 as cleartext h2c after terminating public TLS. */
-internal fun NettyApplicationEngine.Configuration.configureCloudRunEngine(port: Int) {
+internal fun NettyApplicationEngine.Configuration.configureCloudRunEngine(port: Int, bindHost: String = "0.0.0.0") {
     connector {
-        host = "0.0.0.0"
+        host = bindHost
         this.port = port
     }
     enableHttp2 = true
     enableH2c = true
 }
 
-fun Application.module() {
+fun Application.module() = configureApi(::notifyFollowers)
+
+internal fun Application.configureApi(notify: (Publication) -> Unit) {
     // CORS: the web client is hosted on drebin451.com and calls the API on api.drebin451.com.
     // Auth is via bearer/API-key headers, not cookies; keep browser origins explicit for production.
     install(CORS) {
@@ -198,8 +167,7 @@ fun Application.module() {
         allowHeader(HttpHeaders.Authorization)
         allowHeader(HttpHeaders.ContentType)
         allowHeader(ApiKeyHeader)
-        allowHeader(ApkFileNameBase64Header)
-        allowHeader(UploadNoteBase64Header)
+        exposeHeader(UPLOAD_POLICY)
         allowNonSimpleContentTypes = true
         allowMethod(HttpMethod.Options)
         allowMethod(HttpMethod.Get)
@@ -385,7 +353,7 @@ fun Application.module() {
             }
         }
 
-        // The caller's own apps — one entry per applicationId, newest-updated first, paged 10 at a time by default.
+        // The caller's own apps — one entry per project ID, most recently updated first, paged 10 at a time by default.
         get("/$prefix/apps") {
             val auth = requireUser() ?: return@get
             call.respond(
@@ -431,200 +399,8 @@ fun Application.module() {
             call.respond(HttpStatusCode.NoContent)
         }
 
-        // Upload an APK. Current clients stream a raw APK body; bounded multipart remains supported
-        // for older action/app versions. Metadata is read from the APK itself.
-        post("/$prefix/apps") {
-            // Accepts a full-access API key (CI/scripts) via X-API-Key, or a Firebase session;
-            // either resolves to the owning user.
-            val user = Firebasis.refreshPlanIfStale(requireUploader() ?: return@post)
-            val storageStatus = user.storageStatus()
-            val requestContentType = call.request.contentType()
-            val legacyMultipart = requestContentType.match(ContentType.MultiPart.FormData)
-            val declaredBytes = call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-            val estimatedApkBytes = if (legacyMultipart) {
-                val legacyRequestBytes = requireNotNull(declaredBytes) {
-                    "Legacy multipart uploads require Content-Length."
-                }
-                require(legacyRequestBytes <= LEGACY_MULTIPART_MAX_REQUEST_BYTES) {
-                    "Legacy multipart uploads may not exceed 40 MiB; use the raw HTTP/2 upload protocol."
-                }
-                (legacyRequestBytes - 64L * 1024).coerceAtLeast(1)
-            } else {
-                require(
-                    requestContentType.match(ContentType.parse(AppVersion.CONTENT_TYPE_APK)) ||
-                        requestContentType.match(ContentType.Application.OctetStream),
-                ) { "APK uploads require content type ${AppVersion.CONTENT_TYPE_APK}." }
-                declaredBytes?.also {
-                    require(it in 1..AppVersion.MAX_FILE_SIZE_BYTES) { "APK files may not exceed 1 GiB." }
-                }
-            }
-            if (estimatedApkBytes != null && estimatedApkBytes > storageStatus.remainingBytes) {
-                throw StorageQuotaExceededException(
-                    plan = storageStatus.plan,
-                    usedBytes = storageStatus.usedBytes,
-                    attemptedBytes = estimatedApkBytes,
-                    limitBytes = storageStatus.limitBytes,
-                )
-            }
-
-            val uploadFile = Files.createTempFile("drebin451-upload-", ".apk").toFile()
-            try {
-                val (name, uploadSize, note) = if (legacyMultipart) {
-                    var fileName: String? = null
-                    var uploadSizeBytes: Long? = null
-                    var legacyNote = ""
-                    var noteSeen = false
-                    var partCount = 0
-
-                    call.receiveMultipart().forEachPart { part ->
-                        try {
-                            when (part) {
-                                is PartData.FileItem -> {
-                                    val source = part.provider()
-                                    try {
-                                        partCount++
-                                        require(partCount <= MAX_MULTIPART_PARTS) { "Too many multipart parts." }
-                                        require(part.name == "apk") { "Unexpected file part '${part.name}'." }
-                                        require(uploadSizeBytes == null) { "Only one 'apk' file part is allowed." }
-                                        fileName = part.originalFileName?.takeIf { it.isNotBlank() } ?: "app.apk"
-                                        uploadSizeBytes = copyUploadToFile(source, uploadFile)
-                                    } catch (t: Throwable) {
-                                        source.cancel(t)
-                                        throw t
-                                    }
-                                }
-                                is PartData.FormItem -> {
-                                    partCount++
-                                    require(partCount <= MAX_MULTIPART_PARTS) { "Too many multipart parts." }
-                                    require(part.name == "note") { "Unexpected form part '${part.name}'." }
-                                    require(!noteSeen) { "Only one 'note' form part is allowed." }
-                                    require(part.value.length <= MAX_NOTE_LENGTH) { "Upload note is too long." }
-                                    noteSeen = true
-                                    legacyNote = normalizeVersionNote(part.value)
-                                }
-
-                                else -> throw IllegalArgumentException("Unsupported multipart part.")
-                            }
-                        } finally {
-                            if (part is PartData.FileItem || part is PartData.FormItem) part.release()
-                        }
-                    }
-
-                    Triple(
-                        safeUploadFileName(fileName ?: "app.apk"),
-                        uploadSizeBytes ?: throw IllegalArgumentException("Missing 'apk' file part"),
-                        legacyNote,
-                    )
-                } else {
-                    val rawFileName = safeUploadFileName(
-                        decodeUploadHeader(call.request.headers[ApkFileNameBase64Header], maxBytes = 1024),
-                    )
-                    val rawNote = normalizeVersionNote(
-                        decodeUploadHeader(call.request.headers[UploadNoteBase64Header], maxBytes = 8192),
-                    )
-                    Triple(rawFileName, copyUploadToFile(call.receiveChannel(), uploadFile), rawNote)
-                }
-                val info = withContext(Dispatchers.IO) { parseApk(uploadFile) }
-
-                val appId = Firebasis.appDocId(user.uid, info.applicationId)
-                val versionId = UUID.randomUUID().toString()
-                val storagePath = apkStoragePath(user.uid, info.applicationId, versionId, name)
-
-                var storageReserved = false
-                var iconUploaded = false
-                val iconStoragePath = Firebasis.iconStoragePath(user.uid, info.applicationId)
-
-                val (version, app) = try {
-                    Firebasis.reserveStorage(user.uid, uploadSize)
-                    storageReserved = true
-
-                    Firebasis.uploadFile(storagePath, uploadFile, AppVersion.CONTENT_TYPE_APK)
-
-                    // Capture the launcher icon once: store it (and set the app's imageUrl) only while the
-                    // app has no icon yet — the first upload that yields a raster one. The first icon-
-                    // producing upload's UUID is added to the URL so deleting and recreating the same
-                    // deterministic app document cannot reuse Coil's old cache key.
-                    val existingApp = Firebasis.getApp(appId)
-                    val existingImageUrl = existingApp?.imageUrl.orEmpty()
-                    val imageUrl = if (existingImageUrl.isBlank() && info.icon != null) {
-                        Firebasis.uploadBytes(
-                            iconStoragePath,
-                            info.icon.bytes,
-                            info.icon.contentType,
-                        )
-                        iconUploaded = true
-                        appIconUrl(publicBaseUrl, prefix, appId, versionId)
-                    } else {
-                        existingImageUrl
-                    }
-
-                    val now = System.currentTimeMillis()
-                    val version = AppVersion(
-                        id = versionId,
-                        appId = appId,
-                        applicationId = info.applicationId,
-                        ownerUserId = user.uid,
-                        versionName = info.versionName,
-                        versionCode = info.versionCode,
-                        fileName = name,
-                        fileSizeBytes = uploadSize,
-                        contentType = AppVersion.CONTENT_TYPE_APK,
-                        createdAt = now,
-                        updatedAt = now,
-                        note = note,
-                        storagePath = storagePath,
-                    )
-                    val app = Firebasis.addVersion(
-                        version,
-                        appLabel = info.label,
-                        ownerName = user.displayName,
-                        imageUrl = imageUrl
-                    )
-                    storageReserved = false
-                    version to app
-                } catch (t: Throwable) {
-                    // A disconnected request cancels the call coroutine. Cleanup must still reconcile quota
-                    // and object storage, and each operation must run even if a previous cleanup fails.
-                    withContext(NonCancellable) {
-                        if (storageReserved) {
-                            try {
-                                Firebasis.releaseStorage(user.uid, uploadSize)
-                            } catch (cleanupFailure: Throwable) {
-                                call.application.log.error("Failed to release reserved upload storage", cleanupFailure)
-                            }
-                        }
-                        try {
-                            Firebasis.deleteBlob(storagePath)
-                        } catch (cleanupFailure: Throwable) {
-                            call.application.log.error("Failed to delete rejected APK object", cleanupFailure)
-                        }
-                        if (iconUploaded) {
-                            try {
-                                Firebasis.deleteBlob(iconStoragePath)
-                            } catch (cleanupFailure: Throwable) {
-                                call.application.log.error("Failed to delete rejected APK icon", cleanupFailure)
-                            }
-                        }
-                    }
-                    throw t
-                }
-
-                // Notify devices that follow this app (subscribed to its update topic). Best-effort —
-                // never fails the upload. The first upload of an app has no subscribers yet, so this is
-                // naturally a no-op then.
-                Messenger.sendNewVersion(
-                    appId = appId,
-                    versionId = version.id,
-                    title = info.label.ifBlank { info.applicationId },
-                    body = newVersionPushBody(version.versionName, version.versionCode, version.note),
-                    deepLink = newVersionPushDeepLink(app.shareId, version.id),
-                )
-
-                call.respond(version)
-            } finally {
-                if (!uploadFile.delete()) uploadFile.deleteOnExit()
-            }
-        }
+        buildUploadRoute(publicBaseUrl, notify)
+        projectIconRoutes(publicBaseUrl)
 
         // Single app listing (auth; owner or added-to-Shared only).
         get("/$prefix/apps/{id}") {
@@ -638,6 +414,13 @@ fun Application.module() {
                     call.respond(app)
                 }
             }
+        }
+
+        patch("/$prefix/apps/{id}") {
+            val auth = requireUser() ?: return@patch
+            val id = requireNotNull(call.parameters["id"])
+            val name = call.receiveProjectName()
+            call.respond(Firebasis.renameProject(id, auth.uid, name))
         }
 
         // Owner-only share-link revocation: replace the app's random share id so the old URL 404s.
@@ -657,8 +440,8 @@ fun Application.module() {
             }
         }
 
-        // An app's uploaded versions, newest-updated first, paged 10 at a time by default (auth).
-        get("/$prefix/apps/{id}/versions") {
+        // A project's releases, newest publication first, paged 10 at a time by default (auth).
+        get("/$prefix/apps/{id}/releases") {
             val auth = requireUser() ?: return@get
             val id = call.parameters["id"] ?: throw IllegalArgumentException("Missing id")
             when (val app = Firebasis.getApp(id)) {
@@ -678,7 +461,7 @@ fun Application.module() {
         }
 
         // Single release/version detail (auth; owner or added-to-Shared only).
-        get("/$prefix/apps/{appId}/versions/{versionId}") {
+        get("/$prefix/apps/{appId}/releases/{versionId}") {
             val auth = requireUser() ?: return@get
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val versionId =
@@ -699,7 +482,7 @@ fun Application.module() {
 
         // Fetch only the note for a specific uploaded version. The full version list already includes
         // this field; this small endpoint is for automation that wants just the note.
-        get("/$prefix/apps/{appId}/versions/{versionId}/note") {
+        get("/$prefix/apps/{appId}/releases/{versionId}/note") {
             val auth = requireUser() ?: return@get
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val versionId =
@@ -720,8 +503,8 @@ fun Application.module() {
         }
 
         // Edit the free-text note on a version (owner only). This deliberately leaves updatedAt and
-        // parent app aggregates unchanged so editing notes doesn't reorder APK releases.
-        patch("/$prefix/apps/{appId}/versions/{versionId}/note") {
+        // parent app aggregates unchanged so editing notes doesn't reorder builds.
+        patch("/$prefix/apps/{appId}/releases/{versionId}/note") {
             val auth = requireUser() ?: return@patch
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val versionId =
@@ -739,8 +522,8 @@ fun Application.module() {
             }
         }
 
-        // Delete/clear the free-text note on a version without deleting the APK itself (owner only).
-        delete("/$prefix/apps/{appId}/versions/{versionId}/note") {
+        // Delete/clear the free-text note on a version without deleting the file itself (owner only).
+        delete("/$prefix/apps/{appId}/releases/{versionId}/note") {
             val auth = requireUser() ?: return@delete
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val versionId =
@@ -768,7 +551,7 @@ fun Application.module() {
         }
 
         // Delete up to 100 uploaded versions in one server-side transaction (owner only).
-        post("/$prefix/apps/{appId}/versions/batch-delete") {
+        post("/$prefix/apps/{appId}/releases/batch-delete") {
             val auth = requireUser() ?: return@post
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val request = call.receive<BatchDeleteVersionsRequest>()
@@ -786,7 +569,7 @@ fun Application.module() {
         }
 
         // Delete a single uploaded version (owner only).
-        delete("/$prefix/apps/{appId}/versions/{versionId}") {
+        delete("/$prefix/apps/{appId}/releases/{versionId}") {
             val auth = requireUser() ?: return@delete
             val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
             val versionId =
@@ -798,53 +581,20 @@ fun Application.module() {
             }
         }
 
-        // Authenticated download of a specific version. The UI uses this internally for installs;
-        // public sharing stays app-level via /app/{shareId}, not a per-version APK URL.
-        get("/$prefix/apps/{appId}/versions/{versionId}/download") {
-            val auth = requireUser() ?: return@get
-            val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
-            val versionId =
-                call.parameters["versionId"] ?: throw IllegalArgumentException("Missing versionId")
-            val app = Firebasis.getApp(appId) ?: run {
-                call.respond(HttpStatusCode.NotFound)
-                return@get
-            }
-            if (!Firebasis.canAccessApp(auth.uid, app)) {
-                call.respond(HttpStatusCode.Forbidden)
-                return@get
-            }
-            val version = Firebasis.getVersion(appId, versionId) ?: run {
-                call.respond(HttpStatusCode.NotFound)
-                return@get
-            }
-            val blob = Firebasis.getBlob(version.storagePath) ?: run {
-                call.respond(HttpStatusCode.NotFound)
-                return@get
-            }
-            call.response.header(
-                HttpHeaders.ContentDisposition,
-                ContentDisposition.Attachment
-                    .withParameter(ContentDisposition.Parameters.FileName, version.fileName)
-                    .toString(),
-            )
-            call.respondBytes(blob.bytes, ContentType.parse(version.contentType))
-        }
+        releaseFileRoutes()
 
-        // Public, unauthenticated launcher icon for an app — this is App.imageUrl, loaded by the
-        // client with Coil. Its unique query parameter is generated when the icon is first uploaded.
+        // App.imageUrl includes a fresh cache key for each new project icon.
         get("/$prefix/apps/{id}/icon") {
             val id = call.parameters["id"] ?: throw IllegalArgumentException("Missing id")
             val app = Firebasis.getApp(id) ?: run {
                 call.respond(HttpStatusCode.NotFound)
                 return@get
             }
-            val blob =
-                Firebasis.getBlob(Firebasis.iconStoragePath(app.ownerUserId, app.applicationId))
-                    ?: run {
-                        call.respond(HttpStatusCode.NotFound)
-                        return@get
-                    }
+            if (app.imageUrl.isBlank()) return@get call.respond(HttpStatusCode.NotFound)
+            val blob = Firebasis.getBlob(app.iconStoragePath)
+                ?: return@get call.respond(HttpStatusCode.NotFound)
             call.response.header(HttpHeaders.CacheControl, "public, max-age=86400")
+            call.response.header("X-Content-Type-Options", "nosniff")
             call.respondBytes(blob.bytes, ContentType.parse(blob.contentType ?: "image/png"))
         }
     }
@@ -869,8 +619,9 @@ internal fun Route.appSharePreviewRoutes(
     get("/v1/app-shares/{shareId}/icon") {
         val app = call.previewApp()?.takeIf { it.imageUrl.isNotBlank() }
             ?: return@get call.respond(HttpStatusCode.NotFound)
-        val icon = loadIcon(Firebasis.iconStoragePath(app.ownerUserId, app.applicationId))
+        val icon = loadIcon(app.iconStoragePath)
             ?: return@get call.respond(HttpStatusCode.NotFound)
+        call.response.header("X-Content-Type-Options", "nosniff")
         call.respondBytes(icon.bytes, ContentType.parse(icon.contentType ?: "image/png"))
     }
 }
@@ -939,13 +690,28 @@ private fun ApplicationCall.passwordResetClientKey(): String? =
         .trim()
         .takeIf { it.isNotEmpty() }
 
+/** A small, strict payload prevents field injection and unbounded request buffering. */
+internal suspend fun ApplicationCall.receiveProjectName(): String {
+    require(request.contentType().match(ContentType.Application.Json)) { "Send the project name as JSON." }
+    val bytes = receiveChannel().readBuffer(4097L).readByteArray()
+    require(bytes.size <= 4096) { "Project rename request is too large." }
+    val request = try {
+        Json.decodeFromString<RenameProjectRequest>(bytes.decodeToString(throwOnInvalidSequence = true))
+    } catch (_: CharacterCodingException) {
+        throw IllegalArgumentException("Project names must use UTF-8.")
+    } catch (_: IllegalArgumentException) {
+        throw IllegalArgumentException("Send a projectName string and no other fields.")
+    }
+    return requireNotNull(request.projectName.normalizedLabel()) { "Enter a project name." }
+}
+
 private suspend fun ApplicationCall.receivePasswordResetRequest(): PasswordResetRequest {
     request.headers[HttpHeaders.ContentLength]
         ?.toLongOrNull()
         ?.let(::requirePasswordResetRequestSize)
 
     val bytes = receiveChannel()
-        .readRemaining(PasswordResetRequestMaxBytes + 1L)
+        .readBuffer(PasswordResetRequestMaxBytes + 1L)
         .readByteArray()
     requirePasswordResetRequestSize(bytes.size.toLong())
 
@@ -969,25 +735,23 @@ private fun ApplicationCall.pageSize(): Int? =
 private fun ApplicationCall.pageToken(): String? =
     request.queryParameters["pageToken"]?.takeIf { it.isNotBlank() }
 
-internal fun statusForException(cause: Throwable): HttpStatusCode = when {
-    cause.storageQuotaCause() != null -> HttpStatusCode.PaymentRequired
-    cause is IllegalArgumentException -> HttpStatusCode.BadRequest
+internal fun statusForException(cause: Throwable): HttpStatusCode = when (cause.publicationRejection() ?: cause) {
+    is StorageQuotaExceededException -> HttpStatusCode.PaymentRequired
+    is ProjectForbidden -> HttpStatusCode.Forbidden
+    is ProjectNotFound, is BuildNotFound -> HttpStatusCode.NotFound
+    is IllegalArgumentException -> HttpStatusCode.BadRequest
     else -> HttpStatusCode.InternalServerError
 }
 
 internal fun errorResponseForException(cause: Throwable): ErrorResponse? {
-    val quotaCause = cause.storageQuotaCause() ?: return null
+    val quotaCause = cause.publicationRejection() ?: return null
+    if (quotaCause !is StorageQuotaExceededException) return ErrorResponse(quotaCause.message.orEmpty())
     val message = if (PlanLimits.normalized(quotaCause.plan) == PlanIds.PRO) {
         PRO_STORAGE_QUOTA_EXCEEDED_ERROR_MESSAGE
     } else {
         STORAGE_QUOTA_EXCEEDED_ERROR_MESSAGE
     }
     return ErrorResponse(message)
-}
-
-private tailrec fun Throwable.storageQuotaCause(): StorageQuotaExceededException? = when (this) {
-    is StorageQuotaExceededException -> this
-    else -> cause?.storageQuotaCause()
 }
 
 private suspend fun currentUser(auth: Firebasis.AuthUser) =

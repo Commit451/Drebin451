@@ -3,7 +3,9 @@ package com.commit451.drebin451.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commit451.drebin451.api.Api
-import com.commit451.drebin451.file.PickedApk
+import com.commit451.drebin451.auth.UserManager
+import com.commit451.drebin451.file.PickedFile
+import com.commit451.drebin451.file.ReleaseUpload
 import com.commit451.drebin451.follow.followApp
 import com.commit451.drebin451.follow.isFollowing
 import com.commit451.drebin451.follow.unfollowApp
@@ -11,8 +13,11 @@ import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.BatchDeleteVersionsRequest
 import com.commit451.drebin451.model.PaginatedResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,8 +34,8 @@ internal fun versionDeletionBatches(versions: List<AppVersion>): List<List<AppVe
     versions.chunked(BatchDeleteVersionsRequest.MAX_VERSION_IDS)
 
 internal class BuildDeletionOptions(val all: List<AppVersion>) {
-    // Match the app's latestVersionCode, not the order of the upload list. Reuploads can share a code.
-    val latest = all.maxWithOrNull(compareBy(AppVersion::versionCode, AppVersion::createdAt))
+    // Adding a file or editing notes must not promote an older release during cleanup.
+    val latest = all.maxByOrNull { it.createdAt }
     val allButLatest = all.filterNot { it.id == latest?.id }
 }
 
@@ -45,17 +50,18 @@ internal suspend fun fetchBuildDeletionOptions(
     do {
         val page = fetchPage(token)
         for (version in page.items) {
-            check(version.appId == appId && version.id.isNotBlank()) { "Invalid build in app history" }
+            check(version.appId == appId && version.id.isNotBlank()) { "Invalid release in project history" }
             builds[version.id] = version
         }
         token = page.nextPageToken
-        check(token == null || visited.add(token)) { "Repeated build page token" }
+        check(token == null || visited.add(token)) { "Repeated release page token" }
     } while (token != null)
     return BuildDeletionOptions(builds.values.toList())
 }
 
 class AppDetailViewModel(initialApp: App) : ViewModel() {
     private val appId = initialApp.id
+    private var projectRevision = 0L
     private val completedDeletedVersionIds = MutableStateFlow<Set<String>>(emptySet())
     private val _state = MutableStateFlow(
         AppDetailState(
@@ -67,6 +73,14 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
 
     init {
         load()
+        viewModelScope.launch {
+            AppListEvents.changes.collect { change ->
+                if (change is AppListEvents.ReleaseChanged && change.release.appId == appId) {
+                    // Preserve paging and scroll when returning from Release Detail.
+                    _state.update { it.withUpdatedRelease(change.release) }
+                }
+            }
+        }
         _state.update { it.copy(following = isFollowing(appId)) }
         viewModelScope.launch {
             versionDeletionCoordinator.inFlightByApp.collect { inFlightByApp ->
@@ -92,12 +106,13 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
     }
 
     private suspend fun refreshAfterCompletedDeletion() {
+        val revision = projectRevision
         val refreshedApp = runCatching { Api.app(appId) }.getOrNull()
         val refreshedVersions = runCatching { Api.appVersions(appId) }.getOrNull()
         if (refreshedApp == null && refreshedVersions == null) return
         _state.update { state ->
             state.copy(
-                app = refreshedApp ?: state.app,
+                app = refreshedApp?.takeIf { revision == projectRevision } ?: state.app,
                 versions = refreshedVersions?.items
                     ?.filterNot { it.id in completedDeletedVersionIds.value }
                     ?: state.versions,
@@ -114,8 +129,9 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
     fun refreshApp() {
         viewModelScope.launch {
             try {
+                val revision = projectRevision
                 val app = Api.app(appId)
-                _state.update { it.copy(app = app) }
+                if (revision == projectRevision) _state.update { it.copy(app = app) }
             } catch (_: Throwable) {
                 // Keep the route-provided app cached. Version loading/deletion surfaces actionable
                 // errors; this refresh is best-effort so returning from Share picks up a new URL.
@@ -141,7 +157,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
                 _state.update {
                     it.copy(
                         loading = false,
-                        message = t.message ?: "Failed to load versions"
+                        message = t.message ?: "Failed to load releases"
                     )
                 }
             }
@@ -154,6 +170,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
      * CI/API upload is in flight — pull to see the new version land.
      */
     fun refresh() {
+        refreshApp()
         viewModelScope.launch {
             _state.update { it.copy(refreshing = true, loadingMore = false, nextPageToken = null) }
             try {
@@ -165,7 +182,6 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
                         },
                         nextPageToken = page.nextPageToken,
                         refreshing = false,
-                        successfulRefreshes = it.successfulRefreshes + 1,
                     )
                 }
             } catch (t: Throwable) {
@@ -202,22 +218,90 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
                 _state.update {
                     it.copy(
                         loadingMore = false,
-                        message = t.message ?: "Failed to load more versions"
+                        message = t.message ?: "Failed to load more releases"
                     )
                 }
             }
         }
     }
 
-    fun upload(picked: PickedApk) {
-        viewModelScope.launch {
+    /** A null draft closes the editor without changing the persisted name. */
+    internal fun editName(draft: String?) {
+        if (!_state.value.canEditProject(UserManager.current()?.uid)) return
+        _state.update { it.copy(renameDraft = draft, renameError = null) }
+    }
+
+    internal fun saveName() {
+        val current = _state.value
+        if (!current.canEditProject(UserManager.current()?.uid) || !current.canSaveName) return
+        val name = current.renameDraft?.trim() ?: return
+        updateProject("Project renamed") { Api.renameProject(appId, name) }
+    }
+
+    /** Null means an explicit removal, never a cancelled file picker. */
+    internal fun updateIcon(file: PickedFile?) {
+        val current = _state.value
+        if (!current.canEditProject(UserManager.current()?.uid) || current.renameDraft != null) {
+            file?.close()
+            return
+        }
+        updateProject(if (file == null) "Icon removed" else "Icon updated") {
+            if (file == null) Api.deleteIcon(appId) else Api.updateIcon(appId, file)
+        }
+    }
+
+    private fun updateProject(message: String, request: suspend () -> App) {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            _state.update { it.copy(updatingProject = true, renameError = null) }
+            try {
+                val updated = request()
+                check(updated.id == appId) { "Unexpected project returned." }
+                // Don't let a refresh started before this edit restore an old name or icon.
+                projectRevision++
+                _state.update {
+                    it.copy(app = updated, updatingProject = false, renameDraft = null, message = message)
+                }
+                AppListEvents.notifyProjectChanged(updated)
+            } catch (cancelled: CancellationException) {
+                _state.update { it.copy(updatingProject = false) }
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update {
+                    if (it.renameDraft != null) {
+                        it.copy(updatingProject = false, renameError = t.message ?: "Couldn't rename the project.")
+                    } else {
+                        it.copy(updatingProject = false, message = t.message ?: "Couldn't update the icon.")
+                    }
+                }
+            }
+        }
+    }
+
+    private var uploadJob: Job? = null
+
+    fun cancelUpload() {
+        uploadJob?.cancel()
+    }
+
+    internal fun upload(upload: ReleaseUpload) {
+        val current = _state.value
+        if (!current.canEditProject(UserManager.current()?.uid) || current.renameDraft != null) {
+            upload.close()
+            return
+        }
+        // Take ownership synchronously, including if this scope is cancelled before the next frame.
+        uploadJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             _state.update { it.copy(uploading = true, storageLimitUploadDialogMessage = null) }
             try {
-                val version = Api.uploadApp(picked)
+                val version = Api.uploadRelease(upload, target = current.app)
                 AppListEvents.notifyChanged()
-                val label = version.versionName.ifBlank { picked.fileName }
-                _state.update { it.copy(uploading = false, message = "Uploaded $label") }
+                val label = releaseTitle(version)
+                _state.update { it.copy(uploading = false, message = "Created $label • ${version.fileSummary()}") }
+                refreshApp()
                 load()
+            } catch (cancelled: CancellationException) {
+                _state.update { it.copy(uploading = false, message = "Upload cancelled") }
+                throw cancelled
             } catch (t: Throwable) {
                 val storageLimitMessage = uploadStorageLimitDialogMessage(t)
                 _state.update {
@@ -241,7 +325,8 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
             try {
                 Api.deleteVersion(version.appId, version.id)
                 AppListEvents.notifyChanged()
-                val label = version.versionName.ifBlank { version.fileName }
+                val label = releaseTitle(version)
+                refreshApp()
                 _state.update { s ->
                     s.copy(
                         versions = s.versions.filterNot { it.id == version.id },
@@ -297,8 +382,8 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
             }
 
             val failedCount = requested.size - deletedIds.size
-            val deletedLabel = if (deletedIds.size == 1) "1 build" else "${deletedIds.size} builds"
-            val failedLabel = if (failedCount == 1) "1 build" else "$failedCount builds"
+            val deletedLabel = releaseCountLabel(deletedIds.size)
+            val failedLabel = releaseCountLabel(failedCount)
             val message = when {
                 failedCount == 0 -> "Deleted $deletedLabel"
                 deletedIds.isEmpty() -> firstFailure?.message ?: "Couldn't delete $failedLabel"
@@ -319,8 +404,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
             try {
                 val updated = Api.updateVersionNote(version.appId, version.id, note)
                 _state.update { s ->
-                    s.copy(
-                        versions = s.versions.map { if (it.id == updated.id) updated else it },
+                    s.withUpdatedRelease(updated).copy(
                         message = if (updated.note.isBlank()) "Note cleared" else "Note updated",
                     )
                 }
@@ -365,7 +449,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
                 AppListEvents.notifySharedAppRemoved(appId)
                 _state.update { it.copy(deleted = true) }
             } catch (t: Throwable) {
-                _state.update { it.copy(message = t.message ?: "Couldn't delete the shared app") }
+                _state.update { it.copy(message = t.message ?: "Couldn't remove the shared project") }
             }
         }
     }
@@ -388,7 +472,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
                         message = if (wasFollowing) {
                             "Unfollowed"
                         } else {
-                            "Following — you'll be notified of new versions"
+                            "Following — you'll be notified of new releases"
                         },
                     )
                 }

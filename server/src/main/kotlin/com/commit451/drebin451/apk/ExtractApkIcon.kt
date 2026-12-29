@@ -1,8 +1,6 @@
 package com.commit451.drebin451.apk
 
-import net.dongliu.apk.parser.AbstractApkFile
 import net.dongliu.apk.parser.ApkFile
-import net.dongliu.apk.parser.ByteArrayApkFile
 import net.dongliu.apk.parser.bean.IconPath
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -15,62 +13,12 @@ private const val MAX_RESOURCE_TABLE_BYTES = 64L * 1024 * 1024
 private const val MAX_RESOURCE_ENTRY_BYTES = 16L * 1024 * 1024
 private const val MAX_RESOURCE_TOTAL_BYTES = 256L * 1024 * 1024
 
-/** Identity + version metadata pulled from an uploaded APK's manifest/resources. */
-data class ApkInfo(
-    val applicationId: String,
-    val versionName: String,
-    val versionCode: Long,
-    val label: String,
-    /** The launcher icon, when the APK ships a raster one we can serve; null otherwise. */
-    val icon: ApkIcon? = null,
-)
-
-/**
- * Parses an uploaded APK's bytes into [ApkInfo] using net.dongliu apk-parser (pure JVM, no
- * Android SDK needed). Anything that isn't a readable APK with a package name throws
- * [IllegalArgumentException], which the route's StatusPages handler maps to HTTP 400 rather
- * than a 500.
- *
- * [label] is the app's display name resolved from resources; it falls back to the
- * [applicationId] when absent (some APKs use a non-default locale or a stripped label).
- */
-fun parseApk(bytes: ByteArray): ApkInfo = parseApk(
-    openApk = { ByteArrayApkFile(bytes) },
-    iconExtractor = ::extractInflatedIcon,
-)
-
-/** Parses an APK from disk so large uploads never need to be duplicated in the JVM heap. */
-fun parseApk(file: File): ApkInfo {
+/** Optional convenience only. Unreadable or unsupported APKs are still valid release files. */
+internal fun extractApkIcon(file: File): ApkIcon? = try {
     validateApkArchive(file)
-    return parseApk(
-        openApk = { ApkFile(file) },
-        iconExtractor = { apk -> extractFileIcon(file, apk.iconPaths.orEmpty()) },
-    )
-}
-
-private inline fun parseApk(
-    openApk: () -> AbstractApkFile,
-    iconExtractor: (AbstractApkFile) -> ApkIcon?,
-): ApkInfo {
-    return try {
-        openApk().use { apk ->
-            val meta = apk.apkMeta
-            val applicationId = meta.packageName?.takeIf { it.isNotBlank() }
-                ?: throw IllegalArgumentException("APK is missing an applicationId (package name)")
-            ApkInfo(
-                applicationId = applicationId,
-                versionName = meta.versionName ?: "",
-                versionCode = meta.versionCode ?: 0L,
-                label = meta.label?.takeIf { it.isNotBlank() } ?: applicationId,
-                icon = iconExtractor(apk),
-            )
-        }
-    } catch (e: IllegalArgumentException) {
-        // Already a client-facing 400 (bad/empty package name) — keep its message.
-        throw e
-    } catch (t: Throwable) {
-        throw IllegalArgumentException("Not a valid APK", t)
-    }
+    ApkFile(file).use { apk -> extractFileIcon(file, apk.iconPaths.orEmpty()) }
+} catch (_: Exception) {
+    null
 }
 
 /**
@@ -109,7 +57,7 @@ private fun validateApkArchive(file: File) {
         }
     } catch (e: IllegalArgumentException) {
         throw e
-    } catch (t: Throwable) {
+    } catch (t: Exception) {
         throw IllegalArgumentException("Not a valid APK", t)
     }
 }
@@ -146,7 +94,7 @@ private fun extractFileIcon(file: File, iconPaths: List<IconPath>): ApkIcon? = t
         }
         ApkIcon(bytes, candidate.third)
     }
-} catch (t: Throwable) {
+} catch (t: Exception) {
     null
 }
 
@@ -160,21 +108,4 @@ private fun InputStream.readBytesBounded(maxBytes: Int): ByteArray {
         output.write(buffer, 0, read)
     }
     return output.toByteArray()
-}
-
-/** Byte-array compatibility path used by existing focused parser tests. */
-private fun extractInflatedIcon(apk: AbstractApkFile): ApkIcon? = try {
-    apk.iconFiles.orEmpty().ifEmpty { apk.allIcons.orEmpty() }
-        .mapNotNull { face ->
-            val data = face.data
-            val contentType = contentTypeForIcon(face.path)
-            if (face.isFile && data != null && data.isNotEmpty() && contentType != null) {
-                ApkIcon(data, contentType)
-            } else {
-                null
-            }
-        }
-        .maxByOrNull { it.bytes.size }
-} catch (t: Throwable) {
-    null
 }

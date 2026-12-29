@@ -16,7 +16,7 @@ data class StorageStatus(
 
 fun User.storageStatus(): StorageStatus = storageStatusFor(
     plan = plan,
-    usedBytes = storageUsedBytes,
+    usedBytes = releaseStorageBytes,
 )
 
 fun storageStatusFor(

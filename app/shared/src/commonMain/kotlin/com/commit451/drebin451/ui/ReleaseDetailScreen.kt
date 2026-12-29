@@ -14,16 +14,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,35 +37,39 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.commit451.drebin451.api.Api
-import com.commit451.drebin451.file.InstallPhase
-import com.commit451.drebin451.file.rememberApkInstaller
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.commit451.drebin451.auth.UserManager
+import com.commit451.drebin451.file.rememberFileDownloader
+import com.commit451.drebin451.model.BuildFiles
+import com.commit451.drebin451.model.ReleaseFile
 import com.commit451.drebin451.navigation.AppShareRoute
 import com.commit451.drebin451.navigation.LocalAppNavigator
 import com.commit451.drebin451.navigation.ReleaseDetailRoute
+import com.commit451.drebin451.navigation.SubscriptionRoute
 import com.commit451.drebin451.util.formatDateTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
     val navigator = LocalAppNavigator.current
-    var app by remember(route.app.id) { mutableStateOf(route.app) }
-    var version by remember(route.version.id) { mutableStateOf(route.version) }
-    val installer = rememberApkInstaller()
+    val vm: ReleaseDetailViewModel = viewModel { ReleaseDetailViewModel(route.app, route.version) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val user by UserManager.user.collectAsStateWithLifecycle()
+    val app = state.app
+    val version = state.release
+    val isOwner = app.isOwnedBy(user?.uid)
+    val downloader = rememberFileDownloader(vm::notify)
+    val pickFiles = rememberReleasePicker(target = app, addTo = version, onError = vm::notify, onUpload = vm::addFiles)
     val snackbarHostState = remember { SnackbarHostState() }
-    val appName = app.label.ifBlank { app.applicationId }
+    val appName = app.displayName
     val releaseTitle = releaseTitle(version)
+    var pendingRemove by remember(version.id) { mutableStateOf<ReleaseFile?>(null) }
 
-    LaunchedEffect(route.app.id, route.version.id) {
-        runCatching { Api.app(route.app.id) }.getOrNull()?.let { app = it }
-        runCatching { Api.appVersion(route.app.id, route.version.id) }.getOrNull()
-            ?.let { version = it }
-    }
-
-    LaunchedEffect(installer.state) {
-        val install = installer.state
-        if (install.phase == InstallPhase.Error && install.message.isNotBlank()) {
-            snackbarHostState.showSnackbar(install.message)
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            snackbarHostState.showSnackbar(it)
+            vm.notify(null)
         }
     }
 
@@ -103,7 +109,10 @@ internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
                     .padding(horizontal = horizontalMargin, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                DrebinGradientCard(Modifier.fillMaxWidth()) {
+                DrebinGradientCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { navigator.openProject(app) },
+                ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -122,7 +131,7 @@ internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                app.applicationId,
+                                releaseCountLabel(app.versionCount),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -138,91 +147,84 @@ internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(releaseTitle, style = MaterialTheme.typography.headlineSmall)
-                        ReleaseMetadataRow(
-                            label = "Uploaded",
-                            value = formatDateTime(version.createdAt)
+                        Text(
+                            "Created ${formatDateTime(version.createdAt)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        ReleaseMetadataRow(
-                            label = "APK",
-                            value = version.fileName.ifBlank { "Unknown file" })
-                        ReleaseMetadataRow(
-                            label = "Size",
-                            value = formatSize(version.fileSizeBytes)
-                        )
-                        ReleaseMetadataRow(
-                            label = "Package",
-                            value = version.applicationId.ifBlank { app.applicationId })
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = { navigator.push(AppShareRoute(app)) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("Share app")
-                    }
-                    if (installer.supported) {
-                        val installing = installer.state.versionId == version.id &&
-                                (installer.state.phase == InstallPhase.Downloading ||
-                                        installer.state.phase == InstallPhase.Installing)
-                        Button(
-                            onClick = { installer.install(version) },
-                            enabled = !installing,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            if (installing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = LocalContentColor.current,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(installer.busyLabel)
-                            } else {
-                                Text(installer.actionLabel)
-                            }
+                        TextButton(onClick = {
+                            navigator.push(AppShareRoute(app, version.id, releaseTitle))
+                        }) {
+                            Icon(Icons.Default.Share, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Share release")
+                        }
+                        if (version.note.isNotBlank()) {
+                            Text(version.note, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
 
                 DrebinGradientCard(Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Notes", style = MaterialTheme.typography.titleMedium)
-                        if (version.note.isBlank()) {
-                            Text(
-                                "No notes for this release.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            Text(
-                                version.note,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                        Text(version.fileSummary(), style = MaterialTheme.typography.titleMedium)
+                        if (state.editing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (isOwner) {
+                            if (version.files.size < BuildFiles.MAX_FILES || state.uploading) {
+                                Button(
+                                    onClick = { if (state.uploading) vm.cancelUpload() else pickFiles() },
+                                    enabled = !state.removing && downloader.active == null,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    if (!state.uploading) {
+                                        Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    Text(if (state.uploading) "Cancel upload" else "Add files")
+                                }
+                            } else {
+                                Text("This release has reached the ${BuildFiles.MAX_FILES}-file limit.")
+                            }
                         }
+                        ReleaseFiles(
+                            release = version,
+                            downloader = downloader,
+                            editing = state.editing,
+                            onRemove = if (isOwner) ({ pendingRemove = it }) else null,
+                        )
                     }
                 }
             }
         }
     }
-}
 
-@Composable
-private fun ReleaseMetadataRow(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    pendingRemove?.takeIf { isOwner && it in version.files && version.files.size > 1 }?.let { file ->
+        DrebinAlertDialog(
+            onDismissRequest = { pendingRemove = null },
+            title = { Text("Remove file?") },
+            text = {
+                Text("Remove “${file.fileName}” from “$releaseTitle”? Other files and releases won’t change. This can’t be undone.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRemove = null
+                    vm.removeFile(file)
+                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text("Cancel") } },
         )
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+    state.storageProblem?.let { message ->
+        StorageLimitUploadDialog(
+            message = message,
+            onUpgrade = {
+                vm.dismissStorageProblem()
+                navigator.push(SubscriptionRoute)
+            },
+            onDismiss = vm::dismissStorageProblem,
+        )
     }
 }

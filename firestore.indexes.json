@@ -1,7 +1,7 @@
 {
   "indexes": [
     {
-      "collectionGroup": "apps",
+      "collectionGroup": "projects",
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "ownerUserId", "order": "ASCENDING" },
@@ -10,17 +10,17 @@
       ]
     },
     {
-      "collectionGroup": "versions",
+      "collectionGroup": "releases",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "updatedAt", "order": "DESCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" },
         { "fieldPath": "id", "order": "ASCENDING" }
       ]
     }
   ],
   "fieldOverrides": [
     {
-      "collectionGroup": "versions",
+      "collectionGroup": "releases",
       "fieldPath": "ownerUserId",
       "indexes": [
         { "order": "ASCENDING", "queryScope": "COLLECTION" },
@@ -28,6 +28,18 @@
         { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" },
         { "order": "DESCENDING", "queryScope": "COLLECTION_GROUP" }
       ]
+    },
+    {
+      "collectionGroup": "sharedProjects",
+      "fieldPath": "ownerUserId",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "releases",
+      "fieldPath": "files",
+      "indexes": []
     }
   ]
 }

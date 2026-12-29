@@ -46,13 +46,21 @@ class ApiErrorTest {
         val version = appVersionFromUploadResponse(
             PlatformUploadResponse(
                 statusCode = 201,
-                body = "{\"id\":\"version-1\",\"fileName\":\"large.apk\",\"fileSizeBytes\":1073741824}",
+                body = """{
+                    "id":"release-1", "appId":"me:game", "projectId":"game", "versionName":"Beta 1",
+                    "files":[
+                        {"id":"a", "fileName":"large.apk", "fileSizeBytes":1073741824},
+                        {"id":"b", "fileName":"Desktop.dmg", "fileSizeBytes":1073741824},
+                        {"id":"c", "fileName":"iOS.ipa", "fileSizeBytes":42}
+                    ]
+                }""",
             ),
         )
-
-        assertEquals("version-1", version.id)
-        assertEquals("large.apk", version.fileName)
-        assertEquals(1L shl 30, version.fileSizeBytes)
+        assertEquals("release-1", version.id)
+        assertEquals("Beta 1", version.versionName)
+        assertEquals(listOf("large.apk", "Desktop.dmg", "iOS.ipa"), version.files.map { it.fileName })
+        assertEquals((2L shl 30) + 42L, version.totalBytes)
+        assertEquals("game-release-1.zip", version.archiveFileName)
     }
 
     @Test

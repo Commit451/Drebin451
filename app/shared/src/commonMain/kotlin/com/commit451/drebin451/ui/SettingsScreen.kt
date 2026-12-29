@@ -237,7 +237,7 @@ internal fun SettingsScreen() {
         DrebinAlertDialog(
             onDismissRequest = { confirmSignOut = false },
             title = { Text("Sign out?") },
-            text = { Text("You'll need to sign in again to manage your apps and API keys.") },
+            text = { Text("You'll need to sign in again to manage your projects and API keys.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSignOut = false
@@ -351,13 +351,13 @@ internal fun com.commit451.drebin451.model.User.accountSummary(): String = email
 
 internal fun deleteAccountConfirmationText(email: String): String {
     val account = email.trim().takeIf { it.isNotBlank() }?.let { "\"$it\"" } ?: "this account"
-    return "This permanently deletes $account, every app and upload you own, your API keys, " +
-            "and your saved shared-app list. Any active Pro subscription will also be canceled. " +
+    return "This permanently deletes $account, every project and upload you own, your API keys, " +
+            "and your list of shared projects. Any active Pro subscription will also be canceled. " +
             "This can't be undone."
 }
 
 internal fun com.commit451.drebin451.model.User.storageUsageSummary(): String =
-    "${formatSize(storageUsedBytes)} of ${formatSize(PlanLimits.storageQuotaBytes(plan))} used"
+    "${formatSize(releaseStorageBytes)} of ${formatSize(PlanLimits.storageQuotaBytes(plan))} used"
 
 private fun com.commit451.drebin451.model.User.planSummary(): String {
     val planLabel = if (PlanLimits.normalized(plan) == PlanIds.PRO) "Pro" else "Free"

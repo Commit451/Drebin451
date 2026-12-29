@@ -33,3 +33,5 @@ jobs:
           :app:shared:testAndroidHostTest :core:testAndroidHostTest
           :core:jvmTest :server:test
           --warning-mode all
+      - name: Compile the web client with the example Firebase configuration
+        run: ./gradlew :app:webApp:compileKotlinWasmJs

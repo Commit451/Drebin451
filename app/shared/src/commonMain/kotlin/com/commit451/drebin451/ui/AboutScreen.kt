@@ -1,7 +1,6 @@
 package com.commit451.drebin451.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,11 +19,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Button
@@ -44,12 +43,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -68,12 +66,6 @@ import com.commit451.drebin451.navigation.AboutRoute
 import com.commit451.drebin451.navigation.LocalAppNavigator
 import com.commit451.drebin451.navigation.LoginRoute
 import com.commit451.drebin451.navigation.PricingRoute
-import drebin451.app.shared.generated.resources.Res
-import drebin451.app.shared.generated.resources.landing_app_releases_screen
-import drebin451.app.shared.generated.resources.landing_home_screen
-import drebin451.app.shared.generated.resources.landing_release_detail_screen
-import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.painterResource
 
 private val LandingFallbackColors = LandingColors(
     background = Color(0xFF0D1517),
@@ -154,7 +146,7 @@ fun AboutScreen() {
             onDownloadApk = onDownloadApk,
         )
         SectionSpacer()
-        ScreenshotSection(compact = compact)
+        ExampleRelease()
         SectionSpacer()
         FeatureGrid(compact = compact)
     }
@@ -410,17 +402,18 @@ private fun HeroCopy(
     onDownloadApk: (() -> Unit)?,
 ) {
     Column {
-        Eyebrow("PRIVATE ANDROID DISTRIBUTION")
+        Eyebrow("PRIVATE RELEASE SHARING")
         Spacer(Modifier.height(16.dp))
         Text(
-            "Ship and share Android builds with ease",
+            "Share apps, games and projects with one link",
             style = MaterialTheme.typography.displayMedium.copy(lineHeight = 60.sp),
             color = LandingText,
             fontWeight = FontWeight.Black,
         )
         Spacer(Modifier.height(18.dp))
         Text(
-            "Drebin451 gives your APKs a polished home: upload releases, keep version history, share app links, and let trusted testers install updates from one place.",
+            "Publish a DMG, APK, IPA or any other files together in one release. " +
+                    "Your testers can download the file they need or get everything as a ZIP.",
             style = MaterialTheme.typography.titleMedium,
             color = LandingMuted,
         )
@@ -435,7 +428,7 @@ private fun HeroCopy(
             StatusDot(LandingGreen)
             Spacer(Modifier.width(8.dp))
             Text(
-                "Free plan included · upgrade when your APK storage grows",
+                "Start free · upgrade when you need more space",
                 color = LandingMuted,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -482,7 +475,7 @@ private fun SignUpButton(
             containerColor = LandingAccent,
             contentColor = LandingOnAccent,
         ),
-    ) { Text("Start sharing builds") }
+    ) { Text("Start sharing releases") }
 }
 
 @Composable
@@ -507,65 +500,28 @@ private fun DownloadApkButton(
 }
 
 @Composable
-private fun ScreenshotSection(compact: Boolean) {
-    val screenshots = listOf(
-        Res.drawable.landing_home_screen to "Drebin451 apps list",
-        Res.drawable.landing_app_releases_screen to "Drebin451 app release history",
-        Res.drawable.landing_release_detail_screen to "Drebin451 release details",
-    )
-
-    if (compact) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+private fun ExampleRelease() {
+    val names = listOf("Orbit.dmg", "Orbit.apk", "Orbit.ipa", "Quick start.pdf")
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Surface(
+            modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+            color = LandingSurface,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, LandingStroke),
         ) {
-            screenshots.forEach { (resource, contentDescription) ->
-                AppScreenshot(
-                    resource = resource,
-                    contentDescription = contentDescription,
-                    modifier = Modifier
-                        .widthIn(max = 360.dp)
-                        .fillMaxWidth(),
-                )
+            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Eyebrow("EXAMPLE RELEASE")
+                Text("Orbit • 2.0 beta", style = MaterialTheme.typography.headlineSmall, color = LandingText)
+                names.forEach { name ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null, tint = LandingAccent)
+                        Spacer(Modifier.width(12.dp))
+                        Text(name, color = LandingText)
+                    }
+                }
+                Text("Choose a file or download all ${names.size} as a ZIP.", color = LandingMuted)
             }
         }
-    } else {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            screenshots.forEach { (resource, contentDescription) ->
-                AppScreenshot(
-                    resource = resource,
-                    contentDescription = contentDescription,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AppScreenshot(
-    resource: DrawableResource,
-    contentDescription: String,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        color = LandingSurface,
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, LandingStroke),
-    ) {
-        Image(
-            painter = painterResource(resource),
-            contentDescription = contentDescription,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1080f / 2410f),
-            contentScale = ContentScale.Fit,
-        )
     }
 }
 
@@ -573,37 +529,37 @@ private fun AppScreenshot(
 private fun FeatureGrid(compact: Boolean) {
     CenteredSectionHeader(
         eyebrow = "BUILT FOR TEAMS",
-        title = "Everything your unreleased apps need",
+        title = "Keep each release in one place",
         body = "Simple enough for side projects, organized enough for internal tools and client demos.",
     )
     Spacer(Modifier.height(28.dp))
     if (compact) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FeatureTile(
-                "Version history",
-                "Every release keeps its file name, version code, timestamp, and notes."
+                "Release history",
+                "See filenames, sizes, dates and notes for every release."
             )
             FeatureTile(
                 "Private downloads",
-                "APK files are never exposed as raw public storage URLs."
+                "Testers sign in to download files. Storage URLs stay private."
             )
             FeatureTile("API uploads", "Automate publishing from CI with account API keys.")
             FeatureTile(
                 "Subscriptions",
-                "Start free, then move to Pro when the build archive grows."
+                "Start free, then move to Pro when your release archive grows."
             )
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FeatureTile(
-                    "Version history",
-                    "Every release keeps its file name, version code, timestamp, and notes.",
+                    "Release history",
+                    "See filenames, sizes, dates and notes for every release.",
                     Modifier.weight(1f)
                 )
                 FeatureTile(
                     "Private downloads",
-                    "APK files are never exposed as raw public storage URLs.",
+                    "Testers sign in to download files. Storage URLs stay private.",
                     Modifier.weight(1f)
                 )
             }
@@ -615,7 +571,7 @@ private fun FeatureGrid(compact: Boolean) {
                 )
                 FeatureTile(
                     "Subscriptions",
-                    "Start free, then move to Pro when the build archive grows.",
+                    "Start free, then move to Pro when your release archive grows.",
                     Modifier.weight(1f)
                 )
             }
@@ -629,7 +585,7 @@ private fun PricingHero() {
         Eyebrow("PRICING")
         Spacer(Modifier.height(16.dp))
         Text(
-            "Start free. Upgrade when your APK archive needs more room.",
+            "Start free. Upgrade when your project archive needs more room.",
             modifier = Modifier.widthIn(max = 820.dp),
             style = MaterialTheme.typography.displaySmall.copy(lineHeight = 52.sp),
             color = LandingText,
@@ -638,7 +594,7 @@ private fun PricingHero() {
         )
         Spacer(Modifier.height(14.dp))
         Text(
-            "Free and Pro accounts share the same private distribution workflow. Pro simply gives you more storage for larger teams, longer histories, and heavier APKs.",
+            "Both plans support the same file types and sharing tools. Pro adds storage for more files and longer release histories.",
             modifier = Modifier.widthIn(max = 760.dp),
             style = MaterialTheme.typography.titleMedium,
             color = LandingMuted,
@@ -655,17 +611,17 @@ private fun PricingPlans(
     onSignUp: () -> Unit,
 ) {
     val freeFeatures = listOf(
-        "${formatSize(PlanLimits.FREE_STORAGE_BYTES)} APK storage",
-        "Private app pages and version history",
-        "Authenticated APK downloads",
-        "App-level share links",
+        "${formatSize(PlanLimits.FREE_STORAGE_BYTES)} storage",
+        "Private project pages and release history",
+        "Authenticated downloads",
+        "Project share links",
         "Manual and API uploads",
     )
     val proFeatures = listOf(
-        "${formatSize(PlanLimits.PRO_STORAGE_BYTES)} APK storage",
+        "${formatSize(PlanLimits.PRO_STORAGE_BYTES)} storage",
         "Everything in Free",
-        "Longer release history for active apps",
-        "More room for team and client builds",
+        "Longer release history for active projects",
+        "More room for team and client releases",
         "Stripe billing and billing portal access",
     )
 
@@ -674,7 +630,7 @@ private fun PricingPlans(
             PricingCard(
                 "Free",
                 "$0",
-                "For experiments, demos, and small private apps.",
+                "For experiments, demos, and small private projects.",
                 freeFeatures,
                 false,
                 onSignUp
@@ -682,7 +638,7 @@ private fun PricingPlans(
             PricingCard(
                 "Pro",
                 proPrice,
-                "For teams shipping larger APKs or keeping more history.",
+                "For teams sharing larger files or keeping more history.",
                 proFeatures,
                 true,
                 onSignUp,
@@ -697,7 +653,7 @@ private fun PricingPlans(
             PricingCard(
                 "Free",
                 "$0",
-                "For experiments, demos, and small private apps.",
+                "For experiments, demos, and small private projects.",
                 freeFeatures,
                 false,
                 onSignUp,
@@ -706,7 +662,7 @@ private fun PricingPlans(
             PricingCard(
                 "Pro",
                 proPrice,
-                "For teams shipping larger APKs or keeping more history.",
+                "For teams sharing larger files or keeping more history.",
                 proFeatures,
                 true,
                 onSignUp,

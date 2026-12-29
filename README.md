@@ -1,37 +1,61 @@
 # Drebin451
 
-[![Download APK](https://img.shields.io/badge/Download-APK-4c1)](https://github.com/Commit451/Drebin451/releases/latest/download/Drebin451.apk)
+[![Download the Android app](https://img.shields.io/badge/Download-APK-4c1)](https://github.com/Commit451/Drebin451/releases/latest/download/Drebin451.apk)
 
-Ship Android apps privately. Uploading apps to the Play Store for testing purposes is possible, 
-but there are lots of steps and hurdles to do so. Drebin451 fills the gap and lets you easily share
-and distribute your apps while getting them ready for prime time.
+Share your app, game or project with one link. A single **release** can include a DMG, APK,
+IPA, EXE, source ZIP, instructions or any other files. Recipients can pick the file they need
+or choose **Download all (ZIP)** to get the whole release together.
 
-## Uploading
+## Share a release
 
-There are a few ways you can upload your app to Drebin451. APKs up to **1 GiB** are supported; the
-browser, Android app, and official release action stream the file instead of loading the entire APK
-into memory. The production API uses end-to-end HTTP/2 so Cloud Run does not apply its 32 MiB
-HTTP/1 request limit.
+1. Sign in at [Drebin451.com](https://drebin451.com) or in the Android app. Choose **New release**
+   and pick one or more files. For a folder, ZIP it first.
+2. Choose a stable project ID, a display name, and an optional release name and notes. All platforms
+   use the same project ID. Drebin451 never determines your project or version from a package name.
+3. Choose **Share project** to share the full history, or **Share release** to open a particular
+   release directly. Both links grant project access after sign-in. The public preview shows only
+   the project name and icon.
+4. Use **Add files** inside a release if another platform is ready later. Use **New release** inside
+   the project for the next version. The project link does not change.
 
-### Manual upload
+A release holds **1–32 files**, each up to **1 GiB**, subject to account storage. The ZIP is generated
+on demand, not stored as an extra copy. An uploaded ZIP stays intact. Android offers **Save as…** for
+every file. Drebin451 does not install, sign or convert distributions.
 
-Go to [Drebin451.com](https://drebin451.com) to create an account and upload an APK to install or
-share.
+Open a project and choose **⋮ → Rename project** to edit its display name without publishing a release.
+The project ID, files and share links stay the same. From the same menu, **Add icon**, **Change icon**
+or **Remove icon** lets the owner customize the image. Use a PNG or JPEG up to 2 MiB and 2048 pixels
+per side. An APK can supply the initial icon automatically; manual icon choices take precedence.
 
-### API upload
+## Keep one rolling release with GitHub Actions
 
-After creating an account, you can create an API key in the Settings and use that to deploy your APK
-in any workflow you'd like. One such way is via GitHub Actions:
-https://github.com/Commit451/drebin451-release
+Create an API key in Settings and save it as an Actions secret named `DREBIN_API_KEY`.
+Collect the files on the publishing runner, then publish them in **one step**:
 
-```
-- name: Publish APK to Drebin451
-  uses: Commit451/drebin451-release@v1
+```yaml
+- name: Publish the nightly release
+  uses: Commit451/drebin451-release@86b1f68ce44e3a7a20d731a3f21bd83ed0a4ce4a
   with:
     api-key: ${{ secrets.DREBIN_API_KEY }}
-    apk-path: app/androidApp/build/outputs/apk/release/androidApp-release.apk
-    note: ${{ github.event.head_commit.message }}
+    project-id: my-game-nightly
+    project-name: My Game Nightly
+    version-name: "Build ${{ github.run_number }}"
+    files: |
+      dist/MyGame.dmg
+      dist/MyGame.apk
+      dist/MyGame.ipa
+      dist/MyGame.exe
+    keep-latest: true
 ```
+
+For just a DMG use `files: dist/MyGame.dmg`. Omit `keep-latest` to keep previous releases.
+**`keep-latest: true` retires all earlier releases and their files** for this project after the
+complete new release succeeds. Don't use it in separate platform jobs: each would replace the
+other jobs' files. To add a file later, use `add-to-release-id` instead.
+
+This is a breaking release. Use the [v2 action](https://github.com/Commit451/drebin451-release)
+with the matching server. See the [release API](docs/builds.md) for uploads, downloads, replacement
+and deletion, and [BUILD.md](BUILD.md) for development and rollout.
 
 ## License
 

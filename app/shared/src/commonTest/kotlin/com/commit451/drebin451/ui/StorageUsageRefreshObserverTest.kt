@@ -1,6 +1,7 @@
 package com.commit451.drebin451.ui
 
 import com.commit451.drebin451.model.App
+import com.commit451.drebin451.model.AppVersion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,7 +15,7 @@ import kotlin.test.assertEquals
 class StorageUsageRefreshObserverTest {
     private val app = App(
         id = "owner:com.example.app",
-        applicationId = "com.example.app",
+        projectId = "com.example.app",
         ownerUserId = "owner",
         createdAt = 100,
     )
@@ -35,6 +36,15 @@ class StorageUsageRefreshObserverTest {
         changes.emit(AppListEvents.Refresh)
         runCurrent()
 
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun changingFilesInPlaceRefreshesQuotaEvenThoughTheReleaseCountIsUnchanged() = runTest {
+        backgroundScope.launch { observer.observeAppListChanges(AppListEvents.changes) }
+        runCurrent()
+        AppListEvents.notifyReleaseChanged(AppVersion(id = "release", appId = app.id))
+        runCurrent()
         assertEquals(1, refreshes)
     }
 

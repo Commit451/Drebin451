@@ -52,6 +52,31 @@ class AppListEventsTest {
     }
 
     @Test
+    fun iconChangeAndRemovalUpdateTheCachedRowBeforeRefresh() = runTest {
+        observeHome()
+        val changed = owned.copy(imageUrl = "icon?rev=2")
+        AppListEvents.notifyProjectChanged(changed)
+        yield()
+        AppListEvents.notifyProjectChanged(owned)
+        yield()
+
+        assertEquals(listOf(original.copy(apps = listOf(changed)), original), refreshes)
+        assertEquals(original, home.value)
+    }
+
+    @Test
+    fun renameUpdatesOnlyTheOwnedRowAndKeepsTheShareAndHistory() = runTest {
+        observeHome()
+        val renamed = owned.copy(label = "My new name")
+        AppListEvents.notifyProjectChanged(renamed)
+        yield()
+
+        val expected = original.copy(apps = listOf(renamed))
+        assertEquals(expected, refreshes.single())
+        assertEquals(expected, home.value)
+    }
+
+    @Test
     fun versionChanges_refreshWithoutReplacingTheCachedPages() = runTest {
         observeHome()
         AppListEvents.notifyChanged()

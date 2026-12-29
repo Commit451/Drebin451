@@ -6,9 +6,7 @@ import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class SelfUpdateTest {
     private val hash = "a".repeat(64)
@@ -55,10 +53,13 @@ class SelfUpdateTest {
     }
 
     @Test
-    fun ignores_stale_taps() = runTest {
-        val update = assertIs<UpdateCheckResult.Available>(checkForSelfUpdate("1.0.9") { release }).update
-        assertTrue(update.isNewerThan("1.0.9"))
-        assertFalse(update.isNewerThan("1.0.10"))
-        assertFalse(update.isNewerThan("1.0.11-dev"))
+    fun targetsOnlyThePublishedTagOnTheOfficialRepository() = runTest {
+        for (tag in listOf("v1.0.10", "1.0.10")) {
+            val result = checkForSelfUpdate("1.0.9") { release.replace("v1.0.10", tag) }
+            val update = assertIs<UpdateCheckResult.Available>(result).update
+            assertEquals("https://github.com/Commit451/Drebin451/releases/tag/$tag", update.releaseUrl)
+        }
+        val invalidTag = release.replace("v1.0.10", "../../untrusted")
+        assertEquals(UpdateCheckResult.Failed, checkForSelfUpdate("1.0.9") { invalidTag })
     }
 }

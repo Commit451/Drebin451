@@ -21,6 +21,3 @@ internal fun storagePercent(bytes: Long, total: Long): Int {
     if (total <= 0 || bytes <= 0) return 0
     return ((bytes.toDouble() / total.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
 }
-
-internal fun versionCountLabel(count: Int): String =
-    if (count == 1) "1 version" else "$count versions"

@@ -9,7 +9,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -32,7 +35,16 @@ internal fun AppIconTheme(
 ) {
     val baseColorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val iconUrl = remember(app?.imageUrl) { app?.imageUrl?.toUrlOrNull() }
+    // The route holds a snapshot. Keep the live icon across detail/share/release transitions.
+    var imageUrl by remember(app?.id) { mutableStateOf(app?.imageUrl) }
+    LaunchedEffect(app?.id) {
+        if (app != null) AppListEvents.changes.collect { change ->
+            if (change is AppListEvents.ProjectChanged && change.project.id == app.id) {
+                imageUrl = change.project.imageUrl
+            }
+        }
+    }
+    val iconUrl = remember(imageUrl) { imageUrl?.toUrlOrNull() }
     val httpClient = remember { createHttpClient() }
     val requestBuilder = remember { HttpRequestBuilder() }
     val networkLoader = rememberNetworkLoader(
