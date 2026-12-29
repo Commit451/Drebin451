@@ -109,7 +109,12 @@ private fun ShareInvitation(target: ShareTarget, preview: AppSharePreview) {
     val actions = remember(target) { shareLandingActions(target.path) }
     val action = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        AppIcon(if (preview.hasIcon) Api.shareIconUrl(target.shareId) else "", null, size = 64.dp)
+        AppIcon(
+            imageUrl = if (preview.hasIcon) Api.shareIconUrl(target.shareId) else "",
+            contentDescription = null,
+            size = 64.dp,
+            sharePreview = true,
+        )
         SelectionContainer(Modifier.weight(1f)) {
             Text(
                 preview.label.ifBlank { "Shared project" }, style = MaterialTheme.typography.headlineMedium,

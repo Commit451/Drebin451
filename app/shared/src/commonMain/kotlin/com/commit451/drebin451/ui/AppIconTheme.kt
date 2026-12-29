@@ -7,26 +7,38 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import com.commit451.drebin451.api.createHttpClient
+import androidx.compose.ui.graphics.painter.Painter
 import com.commit451.drebin451.model.App
-import com.kmpalette.loader.rememberNetworkLoader
+import com.kmpalette.extensions.painter.rememberPainterPaletteState
 import com.kmpalette.palette.graphics.Palette
-import com.kmpalette.rememberPaletteState
-import io.ktor.client.request.HttpRequestBuilder
-import io.ktor.http.Url
 import kotlin.math.max
 import kotlin.math.min
 
 private const val AppThemeTransitionDurationMillis = 650
+
+// Only the currently themed project's versioned URL can supply a palette. Other projects
+// may still be on screen while Navigation animates the previous destination out.
+internal class IconPaletteSource(private val imageUrl: String) {
+    var painter by mutableStateOf<Painter?>(null)
+        private set
+
+    fun onLoaded(data: Any, loaded: Painter) {
+        if (data == imageUrl && painter == null) painter = loaded
+    }
+}
+
+internal val LocalIconPaletteSource = compositionLocalOf<IconPaletteSource?> { null }
 
 @Composable
 internal fun AppIconTheme(
@@ -44,45 +56,31 @@ internal fun AppIconTheme(
             }
         }
     }
-    val iconUrl = remember(imageUrl) { imageUrl?.toUrlOrNull() }
-    val httpClient = remember { createHttpClient() }
-    val requestBuilder = remember { HttpRequestBuilder() }
-    val networkLoader = rememberNetworkLoader(
-        httpClient = httpClient,
-        requestBuilder = requestBuilder,
-    )
-    val paletteState = rememberPaletteState(loader = networkLoader)
-
-    DisposableEffect(httpClient) {
-        onDispose { httpClient.close() }
+    // Use the result that Coil actually rendered, including memory and disk hits. Never
+    // launch a second request (even when the first is still in flight or failed).
+    val source = remember(imageUrl) {
+        imageUrl?.takeIf { it.isNotBlank() }?.let(::IconPaletteSource)
     }
-
-    LaunchedEffect(iconUrl) {
-        if (iconUrl == null) {
-            paletteState.reset()
-        } else {
-            paletteState.generate(iconUrl)
-        }
+    val painter = source?.painter
+    val palette = if (painter == null) null else key(source) {
+        // The active source already retains the painter; don't keep old projects' images.
+        val state = rememberPainterPaletteState(cacheSize = 0)
+        LaunchedEffect(painter) { state.generate(painter) }
+        state.palette
     }
-
-    val targetColorScheme = remember(baseColorScheme, iconUrl, paletteState.palette) {
-        if (iconUrl == null) {
-            baseColorScheme
-        } else {
-            paletteState.palette?.toAppColorScheme(baseColorScheme) ?: baseColorScheme
-        }
+    val targetColorScheme = remember(baseColorScheme, palette) {
+        palette?.toAppColorScheme(baseColorScheme) ?: baseColorScheme
     }
     val appColorScheme = animateColorScheme(targetColorScheme)
 
-    MaterialTheme(
-        colorScheme = appColorScheme,
-        typography = typography,
-        content = content,
-    )
+    CompositionLocalProvider(LocalIconPaletteSource provides source) {
+        MaterialTheme(
+            colorScheme = appColorScheme,
+            typography = typography,
+            content = content,
+        )
+    }
 }
-
-private fun String.toUrlOrNull(): Url? =
-    takeIf { it.isNotBlank() }?.let { value -> runCatching { Url(value) }.getOrNull() }
 
 @Composable
 private fun animateColorScheme(target: ColorScheme): ColorScheme {

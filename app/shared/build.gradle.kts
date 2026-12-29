@@ -130,6 +130,9 @@ kotlin {
             implementation(libs.firebase.messaging)
             implementation(libs.kmpauth.google)
         }
+        getByName("androidHostTest").dependencies {
+            implementation(libs.robolectric)
+        }
         commonMain.dependencies {
             api(projects.core)
             implementation(libs.androidx.datastore.preferences.core)
@@ -157,7 +160,6 @@ kotlin {
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
             implementation(libs.kmpalette.core)
-            implementation(libs.kmpalette.extensions.network)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
