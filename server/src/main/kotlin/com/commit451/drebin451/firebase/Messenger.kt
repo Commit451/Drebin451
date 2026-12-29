@@ -27,7 +27,6 @@ object Messenger {
      */
     fun sendNewVersion(
         appId: String,
-        versionId: String,
         title: String,
         body: String,
         deepLink: String
@@ -35,7 +34,6 @@ object Messenger {
         try {
             val message = buildNewVersionMessage(
                 appId = appId,
-                versionId = versionId,
                 title = title,
                 body = body,
                 deepLink = deepLink,
@@ -49,7 +47,6 @@ object Messenger {
 
     internal fun buildNewVersionMessage(
         appId: String,
-        versionId: String,
         title: String,
         body: String,
         deepLink: String,
@@ -58,7 +55,6 @@ object Messenger {
             PushData.TITLE to title,
             PushData.BODY to body,
             PushData.APP_ID to appId,
-            PushData.VERSION_ID to versionId,
             PushData.DEEP_LINK to deepLink,
         )
         return Message.builder()

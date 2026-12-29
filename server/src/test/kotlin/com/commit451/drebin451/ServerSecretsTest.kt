@@ -51,13 +51,13 @@ class ServerSecretsTest {
     }
 
     @Test
-    fun `cron bundle supports environment overrides including legacy alias`() {
+    fun `only the designated cron setting overrides the bundle`() {
         val bundled = mapOf("DREBIN451_CRON_SECRET" to "bundled-cron")
 
         assertEquals("bundled-cron", configuredCronSecret(env = emptyMap(), bundled = bundled))
         assertEquals(
             "override-cron",
-            configuredCronSecret(env = mapOf("CRON_SECRET" to "override-cron"), bundled = bundled),
+            configuredCronSecret(env = mapOf("DREBIN451_CRON_SECRET" to "override-cron"), bundled = bundled),
         )
     }
 }

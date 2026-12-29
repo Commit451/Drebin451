@@ -23,7 +23,6 @@ import com.commit451.drebin451.api.HttpException
 import com.commit451.drebin451.auth.UserManager
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
-import com.commit451.drebin451.share.AppVersionDeepLinkTarget
 import com.commit451.drebin451.share.PendingDeepLink
 import com.commit451.drebin451.share.ShareTarget
 import com.commit451.drebin451.ui.AboutScreen
@@ -174,10 +173,6 @@ internal suspend fun resolvePendingLink(
             is ShareTarget.Release -> {
                 val app = openShare(target.shareId)
                 ReleaseDetailRoute(app, appVersion(app.id, target.versionId))
-            }
-            is AppVersionDeepLinkTarget -> {
-                val app = Api.app(target.appId)
-                ReleaseDetailRoute(app, appVersion(target.appId, target.versionId))
             }
         }
     } catch (cancelled: CancellationException) {

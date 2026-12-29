@@ -36,7 +36,6 @@ actual fun initializeAuth(webClientId: String) {
             applicationId = FirebaseWebConfig.APPLICATION_ID,
             apiKey = FirebaseWebConfig.API_KEY,
             projectId = FirebaseWebConfig.PROJECT_ID,
-            storageBucket = FirebaseWebConfig.STORAGE_BUCKET,
             gcmSenderId = FirebaseWebConfig.GCM_SENDER_ID,
             authDomain = FirebaseWebConfig.AUTH_DOMAIN,
         ),

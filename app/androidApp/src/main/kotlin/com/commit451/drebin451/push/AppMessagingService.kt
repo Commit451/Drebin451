@@ -8,41 +8,28 @@ import android.net.Uri
 import android.os.Build
 import com.commit451.drebin451.MainActivity
 import com.commit451.drebin451.R
+import com.commit451.drebin451.share.DeepLink
+import com.commit451.drebin451.share.ShareTarget
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
-/**
- * Handles the "new release" pushes the server sends to an app's update topic. The server sends a
- * notification message, so this `onMessageReceived` runs only while the app is in the FOREGROUND
- * (the system displays the notification itself when backgrounded, using the manifest's default
- * notification icon + channel). Registered in the manifest for `com.google.firebase.MESSAGING_EVENT`.
- */
+/** Release pushes are data-only. Taps use the same HTTPS link as sharing a release. */
 class AppMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
-        val notification = message.notification
         val data = message.data
-        val title = notification?.title ?: data[PushData.TITLE] ?: "New release available"
-        val body = notification?.body ?: data[PushData.BODY].orEmpty()
-        // Pushes carry the private release deep link directly, plus appId/versionId as a fallback
-        // contract for background system notifications that surface data payload extras.
-        val deepLink = data[PushData.DEEP_LINK] ?: run {
-            val appId = data[PushData.APP_ID] ?: return
-            val versionId = data[PushData.VERSION_ID] ?: return
-            PushData.appVersionDeepLink(appId, versionId)
-        }
-        showNotification(deepLink, data[PushData.APP_ID], title, body)
+        val link = data[PushData.DEEP_LINK] ?: return
+        if (DeepLink.parse(link) !is ShareTarget.Release) return
+        val appId = data[PushData.APP_ID]?.takeIf { it.isNotBlank() } ?: return
+        val title = data[PushData.TITLE] ?: "New release available"
+        showNotification(link, appId, title, data[PushData.BODY].orEmpty())
     }
 
-    private fun showNotification(deepLink: String, appId: String?, title: String, body: String) {
-        // Route through MainActivity (singleTop), which records the link into PendingDeepLink, then
-        // the nav host resolves it to the app-version release detail screen. The background tap of a
-        // system-shown notification is handled by MainActivity reading the deep_link/appId/versionId
-        // extras instead (see MainActivity.captureDeepLink).
+    private fun showNotification(deepLink: String, appId: String, title: String, body: String) {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink), this, MainActivity::class.java)
             .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP }
         // One notification per app: a newer "update available" replaces the older.
-        val id = appId?.hashCode() ?: deepLink.hashCode()
+        val id = appId.hashCode()
         val pendingIntent = PendingIntent.getActivity(
             this,
             id,

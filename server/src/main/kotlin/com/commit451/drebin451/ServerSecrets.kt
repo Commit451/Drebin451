@@ -24,10 +24,10 @@ internal fun loadBundledServerSecrets(resource: InputStream?): Map<String, Strin
     }
 }
 
-/** Runtime overrides, including legacy aliases, take precedence over build-time credentials. */
+/** Explicit runtime values take precedence over the same key in the private server build. */
 internal fun serverSecret(
-    vararg names: String,
+    name: String,
     env: Map<String, String> = System.getenv(),
     bundled: Map<String, String> = ServerSecrets.bundled,
-): String? = names.firstNotNullOfOrNull { env[it]?.trim()?.takeIf(String::isNotEmpty) }
-    ?: names.firstNotNullOfOrNull { bundled[it]?.trim()?.takeIf(String::isNotEmpty) }
+): String? = env[name]?.trim()?.takeIf(String::isNotEmpty)
+    ?: bundled[name]?.trim()?.takeIf(String::isNotEmpty)

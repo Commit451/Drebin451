@@ -43,25 +43,6 @@
                     android:pathPrefix="/app"
                     android:scheme="https" />
             </intent-filter>
-
-            <!-- Private FCM deep links: drebin451://app/{appId}/{versionId}. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data
-                    android:host="app"
-                    android:scheme="drebin451" />
-            </intent-filter>
-
-            <!-- FCM click_action used when Android itself displays a background notification. -->
-            <intent-filter>
-                <action android:name="com.commit451.drebin451.action.OPEN_APP_VERSION" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
         </activity>
 
         <!-- FCM: receives "new release" pushes for followed apps and posts a deep-linking notification. -->
@@ -72,15 +53,6 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
-
-        <!-- Icon + channel FCM uses for the notification it shows itself when the app is backgrounded.
-             The channel id must match NotificationChannels.APP_UPDATES. -->
-        <meta-data
-            android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@drawable/ic_notification" />
-        <meta-data
-            android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="app_updates" />
     </application>
 
 </manifest>

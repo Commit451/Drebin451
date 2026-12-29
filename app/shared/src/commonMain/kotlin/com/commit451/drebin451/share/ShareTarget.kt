@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 /** A public share link target, identified by a random share id. */
 @Serializable
-sealed interface ShareTarget : DeepLinkTarget {
+sealed interface ShareTarget {
     val shareId: String
 
     val path: String

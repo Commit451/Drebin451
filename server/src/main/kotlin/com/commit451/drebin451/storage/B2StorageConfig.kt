@@ -20,10 +20,8 @@ data class B2StorageConfig(
             env: Map<String, String> = System.getenv(),
             bundled: Map<String, String> = ServerSecrets.bundled,
         ): B2StorageConfig {
-            val keyId = serverSecret("B2_KEY_ID", "AWS_ACCESS_KEY_ID", env = env, bundled = bundled)
-            val applicationKey = serverSecret(
-                "B2_APPLICATION_KEY", "AWS_SECRET_ACCESS_KEY", env = env, bundled = bundled,
-            )
+            val keyId = serverSecret("B2_KEY_ID", env = env, bundled = bundled)
+            val applicationKey = serverSecret("B2_APPLICATION_KEY", env = env, bundled = bundled)
             if (keyId == null || applicationKey == null) {
                 error("Missing Backblaze B2 credentials: set B2_KEY_ID and B2_APPLICATION_KEY")
             }

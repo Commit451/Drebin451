@@ -15,7 +15,7 @@ packaging check is available separately via `scripts/check-server-secret-packagi
 
 Firebase-backed sign-in, production Android signing, deployment, and release publishing require
 local credentials. See [docs/secrets.md](docs/secrets.md) for the complete GitHub Actions and local
-fallback setup.
+development setup.
 
 ### Local Android release
 
@@ -62,7 +62,7 @@ page, not a hard-coded Drebin451 share. It does not install files from hosted pr
 
 ### Shared-link installs
 
-`/app/{shareId}` (including `/releases/{versionId}`) previews only the label and launcher
+`/app/{shareId}` (including `/releases/{releaseId}`) previews only the label and project
 icon. Access and downloads still require sign-in. The landing page's download is
 `Drebin451-share.apk`, built with `-Pdrebin451.shareInstall=true`. This is the same Android
 package, version and signing key as `Drebin451.apk`; only the first-launch browser check differs.
@@ -136,22 +136,17 @@ Optionally export `DREBIN_ACTION_ENTRY` pointing to a trusted local `drebin451-r
 exercises the compiled multi-file HTTP/2 action and/or real APK icon extraction and download. The test
 creates isolated users and requires loopback addresses; discard both emulator instances afterwards.
 
-### Breaking release rollout
+### Release catalog and deployment
 
-The new catalog starts empty. Project IDs, release rows, file membership and shares use
-`projects/{id}/releases/{releaseId}`, `users/{uid}/sharedProjects` and a separate
-`users/{uid}.releaseStorageBytes` counter. Existing login, plan and API credentials remain in
-place. There is no compatibility reader or automatic import. Old app records, old share URLs and
-old clients are not part of the new catalog. Old objects are **not** erased by this change;
-back them up and separately decide when to retire them. Reconciliation manages only
-`releases/files/` and `releases/icons/` and gives staged objects an hour of grace.
+Firestore stores each project at `projects/{id}` and its releases in the `releases` subcollection.
+Sharing grants live in `users/{uid}/sharedProjects` and usage in `users/{uid}.releaseStorageBytes`.
+Backblaze B2 stores release files and icons under `releases/files/` and `releases/icons/`.
+Reconciliation gives staged objects an hour of grace. Firebase Storage is not required.
 
-1. Keep the pinned release-action commit available. Confirm the deployment key can list, read,
-   write and delete object versions under the new prefixes, then deploy the indexes and API.
-2. Deploy the web client and publish the updated Android client. In the main workflow, jobs wait
-   for an API deploy when server paths changed. Existing client installations need updating.
-3. Publish the release action as v2; do not repoint v1. Switch consuming workflows to `project-id`
-   and `files`. Re-publish any desired distributions and send new share links.
+Deploy the indexes and API before clients. The Android and web jobs wait for the server job when
+server paths change. The publishing workflow needs a valid `DREBIN_API_KEY` for its owner and the
+pinned release action with `project-id` and `files`. If that account or key is deleted, create a
+new key in Settings and replace the Actions secret before publishing again.
 
 For an interactive smoke test, publish a mixed release on web, add another file in Android,
 verify that the same release link lists both, and compare the contents of each individual
@@ -159,14 +154,13 @@ file and the on-demand ZIP. Remove one file and verify its old URL no longer dow
 
 ### Local server
 
-Set Firebase Admin credentials using one of these fallbacks, in precedence order:
+Provide Firebase Admin credentials explicitly, in precedence order:
 
 - `FIREBASE_SERVICE_ACCOUNT_BASE64` — base64-encoded service-account JSON
 - `FIREBASE_SERVICE_ACCOUNT` — raw JSON
 - `FIREBASE_SERVICE_ACCOUNT_PATH` — path to a local JSON file
 - bundled server credentials, when explicitly built by the production workflow
-- ignored `server/src/main/resources/drebin451-firebase-adminsdk.json`
 
-The local JSON file is explicitly excluded from server resources and Docker build context. Normal
-server builds contain no bundled credentials. The trusted GitHub Actions deployment explicitly
-embeds its six runtime keys in the private server fat jar; see [docs/secrets.md](docs/secrets.md).
+The server does not search the checkout for credentials. Normal server builds contain no
+bundled credentials. The trusted GitHub Actions deployment embeds its six runtime keys in the
+private server fat jar; see [docs/secrets.md](docs/secrets.md).

@@ -10,12 +10,7 @@ plugins {
 kotlin {
     jvmToolchain(libs.versions.javaToolchain.get().toInt())
 
-    jvm {
-        compilerOptions {
-            // Preserve the previous compiler-default bytecode level with an explicit toolchain.
-            jvmTarget = JvmTarget.JVM_1_8
-        }
-    }
+    jvm()
 
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {

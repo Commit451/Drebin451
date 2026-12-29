@@ -126,7 +126,11 @@ class TransferAuthTest {
         assertFailsWith<IllegalStateException> {
             Api.uploadRelease(draft, tokenProvider = { "token" }) { _, url, _ ->
                 assertEquals("https://api.drebin451.com/v1/releases", url)
-                PlatformUploadResponse(201, """{"id":"v1","projectId":"different"}""")
+                PlatformUploadResponse(
+                    201,
+                    """{"id":"r1","appId":"me:different","projectId":"different",
+                        "files":[{"id":"f1","fileName":"game","fileSizeBytes":123}]}""",
+                )
             }
         }
     }

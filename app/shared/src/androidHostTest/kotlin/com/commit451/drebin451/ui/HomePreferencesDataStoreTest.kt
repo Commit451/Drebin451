@@ -17,20 +17,18 @@ import kotlin.test.assertTrue
 
 class HomePreferencesDataStoreTest {
     @Test
-    fun lastTapAndWarningDismissalSurviveReopeningTheStores() = runBlocking {
+    fun lastTapAndWarningDismissalSurviveReopeningTheStore() = runBlocking {
         val dir = createTempDirectory("home-preferences").toFile()
         suspend fun launchHome(test: (HomePreferences) -> Unit) {
             val job = SupervisorJob()
-            fun store(name: String) = PreferenceDataStoreFactory.create(
-                storage = FileStorage(PreferencesFileSerializer) { dir.resolve(name) },
+            val store = PreferenceDataStoreFactory.create(
+                storage = FileStorage(PreferencesFileSerializer) { dir.resolve(HOME_PREFERENCES_FILE) },
                 scope = CoroutineScope(job + Dispatchers.IO),
             )
             try {
-                // Finish queued edits before closing this instance and reopening the files.
+                // Finish queued edits before closing this instance and reopening the file.
                 coroutineScope {
-                    test(loadHomePreferences(
-                        store("home.preferences_pb"), store("storage_limit_warning.preferences_pb"), this,
-                    ))
+                    test(loadHomePreferences(store, this))
                 }
             } finally {
                 job.cancelAndJoin()

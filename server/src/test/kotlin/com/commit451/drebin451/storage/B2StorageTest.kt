@@ -63,7 +63,7 @@ class B2StorageTest {
     }
 
     @Test
-    fun `legacy AWS environment credentials override bundle`() {
+    fun `ambient AWS credentials do not override B2 credentials`() {
         val config = B2StorageConfig.fromEnv(
             env = mapOf(
                 "B2_KEY_ID" to " ",
@@ -73,7 +73,13 @@ class B2StorageTest {
             bundled = mapOf("B2_KEY_ID" to "bundled-id", "B2_APPLICATION_KEY" to "bundled-key"),
         )
 
-        assertEquals("runtime-id", config.keyId)
-        assertEquals("runtime-key", config.applicationKey)
+        assertEquals("bundled-id", config.keyId)
+        assertEquals("bundled-key", config.applicationKey)
+        assertFailsWith<IllegalStateException> {
+            B2StorageConfig.fromEnv(
+                env = mapOf("AWS_ACCESS_KEY_ID" to "ambient-id", "AWS_SECRET_ACCESS_KEY" to "ambient-key"),
+                bundled = emptyMap(),
+            )
+        }
     }
 }

@@ -34,10 +34,4 @@ internal fun firebaseWebApiKey(env: Map<String, String> = System.getenv()): Stri
     env["DREBIN451_FIREBASE_WEB_API_KEY"]
         ?.trim()
         ?.takeIf { it.isNotEmpty() }
-        ?: env["FIREBASE_WEB_API_KEY"]
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-        ?: error(
-            "DREBIN451_FIREBASE_WEB_API_KEY (or FIREBASE_WEB_API_KEY) is required " +
-                    "to send password-reset emails",
-        )
+        ?: error("DREBIN451_FIREBASE_WEB_API_KEY is required to send password-reset emails")

@@ -1,8 +1,8 @@
 package com.commit451.drebin451.firebase
 
-import com.commit451.drebin451.newVersionPushDeepLink
 import com.commit451.drebin451.push.PushData
 import com.commit451.drebin451.push.PushTopics
+import com.commit451.drebin451.share.ShareLinks
 import com.google.firebase.messaging.AndroidConfig
 import com.google.firebase.messaging.Notification
 import kotlin.test.Test
@@ -12,15 +12,14 @@ class MessengerTest {
 
     @Test
     fun `new version push is data-only so app posts tap notification`() {
-        val appId = "owner:com.example.app"
+        val appId = "owner:game"
         val versionId = "version-1"
         val title = "Example App"
         val body = "Version 1.2.3 is available"
-        val deepLink = newVersionPushDeepLink("share-token-123", versionId)
+        val deepLink = ShareLinks.releaseUrl("test_app-0123456789_____", versionId)
 
         val message = Messenger.buildNewVersionMessage(
             appId = appId,
-            versionId = versionId,
             title = title,
             body = body,
             deepLink = deepLink,
@@ -36,8 +35,7 @@ class MessengerTest {
             PushData.TITLE to title,
             PushData.BODY to body,
             PushData.APP_ID to appId,
-            PushData.VERSION_ID to versionId,
-            PushData.DEEP_LINK to deepLink,
+            PushData.DEEP_LINK to "https://drebin451.com/app/test_app-0123456789_____/releases/version-1",
         )
         assertEquals(expectedData, message.privateField("data"))
 

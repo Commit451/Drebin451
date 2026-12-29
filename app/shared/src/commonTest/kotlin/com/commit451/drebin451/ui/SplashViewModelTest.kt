@@ -4,7 +4,6 @@ import com.commit451.drebin451.navigation.AboutRoute
 import com.commit451.drebin451.navigation.LoginRoute
 import com.commit451.drebin451.navigation.PricingRoute
 import com.commit451.drebin451.navigation.ShareLandingRoute
-import com.commit451.drebin451.share.AppVersionDeepLinkTarget
 import com.commit451.drebin451.share.DeepLink
 import com.commit451.drebin451.share.ShareTarget
 import kotlin.test.Test
@@ -32,10 +31,10 @@ class SplashViewModelTest {
     }
 
     @Test
-    fun android_and_private_notifications_never_offer_a_download() {
+    fun android_requires_login_for_project_and_release_links() {
         assertEquals(LoginRoute(), loggedOutRoute(share, false, null))
         assertEquals(LoginRoute(), loggedOutRoute(null, false, null))
-        val push = AppVersionDeepLinkTarget("owner:app", "v1")
-        assertEquals(LoginRoute(), loggedOutRoute(push, true, null))
+        val push = ShareTarget.Release(share.shareId, "release-1")
+        assertEquals(LoginRoute(), loggedOutRoute(push, false, null))
     }
 }

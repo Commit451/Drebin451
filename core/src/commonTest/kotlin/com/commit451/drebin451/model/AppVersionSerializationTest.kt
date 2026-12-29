@@ -1,9 +1,11 @@
 package com.commit451.drebin451.model
 
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -24,6 +26,20 @@ class AppVersionSerializationTest {
         assertEquals(800, parsed.totalBytes)
         assertEquals("game-version-1.zip", parsed.archiveFileName)
         assertEquals(files.map { it.copy(storagePath = "") }, parsed.files)
+    }
+
+    @Test
+    fun `package and single file responses never decode as projects or releases`() {
+        val client = Json { ignoreUnknownKeys = true }
+        assertFailsWith<SerializationException> {
+            client.decodeFromString<App>("""{"applicationId":"test.game","shareId":"share"}""")
+        }
+        assertFailsWith<SerializationException> {
+            client.decodeFromString<AppVersion>("""{"projectId":"game","fileName":"game.apk","fileSizeBytes":1}""")
+        }
+        assertFailsWith<SerializationException> {
+            client.decodeFromString<AppVersion>("""{"applicationId":"test.game","files":[]}""")
+        }
     }
 
     @Test

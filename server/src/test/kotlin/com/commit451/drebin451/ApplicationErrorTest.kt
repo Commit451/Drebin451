@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ApplicationErrorTest {
@@ -68,21 +69,10 @@ class ApplicationErrorTest {
     }
 
     @Test
-    fun `cron secret accepts drebin specific env before generic env`() {
-        assertEquals(
-            "specific",
-            configuredCronSecret(
-                mapOf(
-                    "DREBIN451_CRON_SECRET" to " specific ",
-                    "CRON_SECRET" to "generic",
-                ),
-            ),
-        )
-    }
-
-    @Test
-    fun `cron secret falls back to generic env`() {
-        assertEquals("generic", configuredCronSecret(mapOf("CRON_SECRET" to " generic ")))
+    fun `generic cron credentials cannot authorize scheduler requests`() {
+        val env = mapOf("CRON_SECRET" to "generic")
+        assertNull(configuredCronSecret(env, bundled = emptyMap()))
+        assertEquals("specific", configuredCronSecret(env, mapOf("DREBIN451_CRON_SECRET" to " specific ")))
     }
 
     @Test

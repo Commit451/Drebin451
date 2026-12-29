@@ -70,16 +70,20 @@ class FirebaseServiceAccountTest {
     }
 
     @Test
-    fun `missing credentials report every supported local fallback`() {
+    fun `missing credentials never trigger a source tree search`() {
+        val paths = mutableListOf<String>()
         val error = assertFailsWith<IllegalStateException> {
-            firebaseServiceAccountJson(emptyMap(), bundled = emptyMap()) { throw java.io.FileNotFoundException(it) }
+            firebaseServiceAccountJson(emptyMap(), bundled = emptyMap()) { path ->
+                paths += path
+                byteArrayOf(1)
+            }
         }
+        assertTrue(paths.isEmpty())
 
         val message = error.message.orEmpty()
         assertTrue(message.contains(FirebaseServiceAccountBase64Env))
         assertTrue(message.contains(FirebaseServiceAccountRawEnv))
         assertTrue(message.contains(FirebaseServiceAccountPathEnv))
-        assertTrue(message.contains(DefaultFirebaseServiceAccountPath))
     }
 
     @Test

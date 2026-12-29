@@ -71,7 +71,7 @@ firebase-admin = { module = "com.google.firebase:firebase-admin", version.ref = 
 # AWS S3 Kotlin SDK (server, JVM only) — used with Backblaze B2's S3-compatible API.
 aws-s3 = { module = "aws.sdk.kotlin:s3", version.ref = "awsSdkKotlin" }
 
-# APK parsing (server, JVM only) — pulls applicationId/version/label out of uploaded bytes
+# Optional launcher icon extraction (server, JVM only).
 apk-parser = { module = "net.dongliu:apk-parser", version.ref = "apkParser" }
 
 # Coil 3 (client) — multiplatform image loading for app icons; uses the Ktor engine per platform.
