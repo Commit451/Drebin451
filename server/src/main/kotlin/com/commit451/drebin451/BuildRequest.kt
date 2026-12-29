@@ -80,8 +80,8 @@ internal fun uploadPolicy(query: Parameters): UploadPolicy {
     }
 }
 
-private fun String.label(): String? {
-    require(codePointCount(0, length) <= BuildFiles.MAX_LABEL_LENGTH && none { it.isISOControl() }) {
+internal fun String.normalizedLabel(): String? {
+    require(BuildFiles.isValidLabel(this)) {
         "Use up to ${BuildFiles.MAX_LABEL_LENGTH} characters on one line."
     }
     return trim().ifBlank { null }
@@ -158,14 +158,14 @@ internal suspend fun ApplicationCall.receiveRelease(
             appId = Firebasis.appDocId(user.uid, projectId),
             projectId = projectId,
             ownerUserId = user.uid,
-            versionName = fields["versionName"]?.label() ?: files.singleOrNull()?.fileName
+            versionName = fields["versionName"]?.normalizedLabel() ?: files.singleOrNull()?.fileName
                 ?: "Release ${LocalDate.now(ZoneOffset.UTC)}",
             files = files,
             note = note,
             createdAt = now,
             updatedAt = now,
         ),
-        label = fields["projectName"]?.label(),
+        label = fields["projectName"]?.normalizedLabel(),
         launcherIcon = launcherIcon,
         policy = policy,
         requireExisting = "expectedAppId" in fields,

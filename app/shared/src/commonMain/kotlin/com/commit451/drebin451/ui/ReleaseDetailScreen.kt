@@ -131,7 +131,7 @@ internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                "${app.projectId} • ${releaseCountLabel(app.versionCount)}",
+                                releaseCountLabel(app.versionCount),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

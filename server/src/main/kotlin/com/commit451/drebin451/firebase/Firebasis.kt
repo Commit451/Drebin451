@@ -493,6 +493,17 @@ object Firebasis {
     private fun versionDocument(appId: String, versionId: String) =
         versionsCollection(appId).document(versionId)
 
+    /** Rename without touching releases, icon, share token, or the release-based sort order. */
+    internal suspend fun renameProject(appId: String, uid: String, name: String): App {
+        val ref = appDocument(appId)
+        return firestore.runTransaction { txn ->
+            val app = txn.get(ref).get().toObject(App::class.java) ?: throw ProjectNotFound()
+            if (app.ownerUserId != uid) throw ProjectForbidden()
+            txn.update(ref, "label", name)
+            app.copy(label = name)
+        }.await()
+    }
+
     internal suspend fun changeIcon(appId: String, uid: String, icon: ProjectIcon?): App {
         val ref = appDocument(appId)
         val (updated, retired) = firestore.runTransaction { txn ->

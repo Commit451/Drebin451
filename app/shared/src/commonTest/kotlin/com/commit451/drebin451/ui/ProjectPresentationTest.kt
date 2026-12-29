@@ -35,6 +35,32 @@ class ProjectPresentationTest {
     }
 
     @Test
+    fun projectRenamesAreOwnerOnlyAndNamesMustBeNonBlankDifferentAndSingleLine() {
+        val state = AppDetailState(app = project.copy(label = "Arcade"), renameDraft = "Orbit 🎮")
+        assertTrue(state.canEditProject("me"))
+        assertFalse(state.canEditProject("other"))
+        assertFalse(state.canEditProject(null))
+        assertFalse(state.copy(uploading = true).canEditProject("me"))
+        assertFalse(state.copy(updatingProject = true).canEditProject("me"))
+        assertFalse(state.copy(deleted = true).canEditProject("me"))
+        assertTrue(state.canSaveName)
+        assertFalse(state.copy(updatingProject = true).canSaveName)
+        for (invalid in listOf(null, "", "  ", " Arcade ", "two\nlines", "a\u2028b", "x".repeat(129))) {
+            assertFalse(state.copy(renameDraft = invalid).canSaveName)
+        }
+        assertTrue(state.copy(renameDraft = "🎮".repeat(128)).canSaveName)
+        assertFalse(state.copy(renameDraft = "🎮".repeat(129)).canSaveName)
+    }
+
+    @Test
+    fun projectSubtitlesDescribeReleasesNotTechnicalIds() {
+        val app = project.copy(projectId = "com.example.unrelated", label = "Arcade", latestVersionName = "Beta")
+        assertEquals("Arcade", app.displayName)
+        assertEquals("1 release • Latest: Beta", app.releaseSummary())
+        assertEquals("1 release", releaseCountLabel(app.versionCount))
+    }
+
+    @Test
     fun fileEditsUpdateOnlyOneRowWithoutChangingPaginationOrCount() {
         val other = build.copy(id = "other")
         val before = AppDetailState(project, listOf(build, other), nextPageToken = "p2")

@@ -13,7 +13,7 @@ internal object AppListEvents {
     data object Refresh : Change
     data class ReleaseChanged(val release: AppVersion) : Change
     data class SharedAppRemoved(val appId: String) : Change
-    data class IconChanged(val appId: String, val imageUrl: String) : Change
+    data class ProjectChanged(val project: App) : Change
     data class ShareLinkChanged(val appId: String, val shareId: String) : Change
 
     private val _changes = MutableSharedFlow<Change>(extraBufferCapacity = 1)
@@ -22,7 +22,7 @@ internal object AppListEvents {
     suspend fun notifyReleaseChanged(release: AppVersion) = _changes.emit(ReleaseChanged(release))
     suspend fun notifyChanged() = _changes.emit(Refresh)
     suspend fun notifySharedAppRemoved(appId: String) = _changes.emit(SharedAppRemoved(appId))
-    suspend fun notifyIconChanged(app: App) = _changes.emit(IconChanged(app.id, app.imageUrl))
+    suspend fun notifyProjectChanged(app: App) = _changes.emit(ProjectChanged(app))
     suspend fun notifyShareLinkChanged(app: App) = _changes.emit(ShareLinkChanged(app.id, app.shareId))
 }
 
@@ -38,10 +38,8 @@ internal suspend fun observeAppListChanges(
                 is AppListEvents.SharedAppRemoved -> state.copy(
                     sharedApps = state.sharedApps.filterNot { it.id == change.appId },
                 )
-                is AppListEvents.IconChanged -> state.copy(
-                    apps = state.apps.map { app ->
-                        if (app.id == change.appId) app.copy(imageUrl = change.imageUrl) else app
-                    },
+                is AppListEvents.ProjectChanged -> state.copy(
+                    apps = state.apps.map { if (it.id == change.project.id) change.project else it },
                 )
                 is AppListEvents.ShareLinkChanged -> state.copy(
                     apps = state.apps.map { app ->

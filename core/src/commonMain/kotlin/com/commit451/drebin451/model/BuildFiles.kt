@@ -11,6 +11,19 @@ object BuildFiles {
 
     fun isValidProjectId(id: String): Boolean = projectIdPattern.matches(id)
 
+    /** Count Unicode code points consistently on Android, web, and the server. */
+    fun isValidLabel(text: String): Boolean {
+        var characters = 0
+        var index = 0
+        while (index < text.length) {
+            val c = text[index++]
+            if (++characters > MAX_LABEL_LENGTH || c.isISOControl() || c == '\u2028' || c == '\u2029') return false
+            if (c.isLowSurrogate()) return false
+            if (c.isHighSurrogate() && text.getOrNull(index++)?.isLowSurrogate() != true) return false
+        }
+        return true
+    }
+
     /** A suggestion only. The chosen ID stays the same across platforms and releases. */
     fun suggestedProjectId(fileName: String): String = fileName.substringBeforeLast('.')
         .ifBlank { fileName }.lowercase().replace(separator, "-")

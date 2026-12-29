@@ -5,6 +5,8 @@ import com.commit451.drebin451.firebase.Firebasis
 import com.commit451.drebin451.model.ApiKey
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
+import com.commit451.drebin451.model.AppSharePreview
+import com.commit451.drebin451.model.RenameProjectRequest
 import com.commit451.drebin451.model.PaginatedResponse
 import com.commit451.drebin451.model.PlanLimits
 import com.commit451.drebin451.model.StorageStatus
@@ -163,6 +165,30 @@ class LocalBuildIntegrationTest {
             assertEquals(3, ImageIO.read(api("app-shares/$share/icon", token = null).body().inputStream()).width)
             api("$path/icon", "POST", byteArrayOf(42), expected = 400)
             api("$path/icon", "DELETE", token = recipient, expected = 403)
+            // A rename is a project-only operation. Public previews, owner and recipient views
+            // all pick up the change without republishing or granting the recipient write access.
+            fun rename(name: String, token: String? = key, expected: Int = 200) = api(
+                path, "PATCH", Json.encodeToString(RenameProjectRequest(name)).encodeToByteArray(),
+                token, expected, "application/json",
+            )
+            rename("No login", token = null, expected = 401)
+            rename("Not the owner", token = recipient, expected = 403)
+            rename("    ", expected = 400)
+            rename("two\nlines", expected = 400)
+            rename("x".repeat(129), expected = 400)
+            api(path, "PATCH", """{"projectName":"Other","projectId":"new"}""".encodeToByteArray(),
+                expected = 400, contentType = "application/json")
+            assertEquals(editedAgain, app())
+            val renamed = rename("  Orbit 🎮  ").json<App>()
+            assertEquals(editedAgain.copy(label = "Orbit 🎮"), renamed)
+            assertEquals(renamed, app())
+            assertEquals(renamed, api(path, token = recipient).json<App>())
+            assertEquals(renamed, api("shared-apps", token = recipient).json<PaginatedResponse<App>>().items.single())
+            assertEquals(renamed, api("apps").json<PaginatedResponse<App>>().items.single())
+            assertEquals(AppSharePreview("Orbit 🎮", true), api("app-shares/$share", token = null).json<AppSharePreview>())
+            assertEquals(first, releases().single())
+            assertEquals(7L, usage())
+            checkArchive(api(archive, token = recipient), listOf(mac, android, ios))
             val add = "?addToReleaseId=${first.id}"
             upload(win, query = add, token = recipient, expected = 404)
             upload(mac, query = add, expected = 400)
@@ -211,6 +237,7 @@ class LocalBuildIntegrationTest {
             assertTrue(candidates.any { it.id == latest.id })
             assertEquals(share, app().shareId)
             assertEquals(editedAgain.imageUrl, app().imageUrl)
+            assertEquals(renamed.label, app().label)
             assertEquals(1, app().versionCount)
             assertEquals(latest.totalBytes, usage())
             assertEquals(2, store.list(filePrefix).size)

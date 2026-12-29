@@ -39,7 +39,9 @@ internal fun AppIconTheme(
     var imageUrl by remember(app?.id) { mutableStateOf(app?.imageUrl) }
     LaunchedEffect(app?.id) {
         if (app != null) AppListEvents.changes.collect { change ->
-            if (change is AppListEvents.IconChanged && change.appId == app.id) imageUrl = change.imageUrl
+            if (change is AppListEvents.ProjectChanged && change.project.id == app.id) {
+                imageUrl = change.project.imageUrl
+            }
         }
     }
     val iconUrl = remember(imageUrl) { imageUrl?.toUrlOrNull() }

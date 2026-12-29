@@ -173,7 +173,7 @@ private fun ReleaseUploadDialog(
                     )
                 }
                 if (target != null) {
-                    Text("${target.displayName} • ${target.projectId}", style = MaterialTheme.typography.titleMedium)
+                    Text(target.displayName, style = MaterialTheme.typography.titleMedium)
                 } else {
                     ReleaseLabelField("Project name (optional)", projectName) { projectName = it }
                 }

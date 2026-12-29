@@ -21,6 +21,7 @@ import com.commit451.drebin451.model.CreateApiKeyRequest
 import com.commit451.drebin451.model.PaginatedResponse
 import com.commit451.drebin451.model.PasswordResetRequest
 import com.commit451.drebin451.model.ReleaseFile
+import com.commit451.drebin451.model.RenameProjectRequest
 import com.commit451.drebin451.model.StorageBreakdown
 import com.commit451.drebin451.model.StorageStatus
 import com.commit451.drebin451.model.User
@@ -210,6 +211,12 @@ object Api {
         check(addTo == null || release.id == addTo.id) { "A different release was returned." }
         release
     }
+
+    internal suspend fun renameProject(appId: String, name: String): App =
+        client.patch("$baseUrl/apps/$appId") {
+            contentType(ContentType.Application.Json)
+            setBody(RenameProjectRequest(name))
+        }.bodyOrThrow()
 
     internal suspend fun updateIcon(appId: String, file: PickedFile): App = file.use {
         val body = UploadBody.Icon(file)

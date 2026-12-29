@@ -6,7 +6,7 @@ import com.commit451.drebin451.model.BuildFiles
 
 internal const val MAX_NOTE_LENGTH = 2_000
 
-internal fun String.isValidReleaseLabel() = length <= BuildFiles.MAX_LABEL_LENGTH && none { it.isISOControl() }
+internal fun String.isValidReleaseLabel() = BuildFiles.isValidLabel(this)
 
 /** Validate the final set, not just this selection: a ZIP must have distinct, safe leaf names. */
 internal fun List<PickedFile>.selectionProblem(addTo: AppVersion? = null): String? {

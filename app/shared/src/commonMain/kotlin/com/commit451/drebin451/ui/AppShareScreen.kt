@@ -128,7 +128,7 @@ internal fun AppShareScreen(route: AppShareRoute) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                app.projectId,
+                                if (route.releaseId == null) app.releaseSummary() else releaseCountLabel(app.versionCount),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

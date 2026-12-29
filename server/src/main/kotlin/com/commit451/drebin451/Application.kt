@@ -22,6 +22,7 @@ import com.commit451.drebin451.model.CreateApiKeyRequest
 import com.commit451.drebin451.model.PasswordResetRequest
 import com.commit451.drebin451.model.PlanIds
 import com.commit451.drebin451.model.PlanLimits
+import com.commit451.drebin451.model.RenameProjectRequest
 import com.commit451.drebin451.model.VersionNote
 import com.commit451.drebin451.model.storageStatus
 import com.commit451.drebin451.storage.StoredObject
@@ -44,6 +45,7 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.request.contentType
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.request.receiveText
@@ -414,6 +416,13 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
             }
         }
 
+        patch("/$prefix/apps/{id}") {
+            val auth = requireUser() ?: return@patch
+            val id = requireNotNull(call.parameters["id"])
+            val name = call.receiveProjectName()
+            call.respond(Firebasis.renameProject(id, auth.uid, name))
+        }
+
         // Owner-only share-link revocation: replace the app's random share id so the old URL 404s.
         post("/$prefix/apps/{id}/share-id/refresh") {
             val auth = requireUser() ?: return@post
@@ -680,6 +689,21 @@ private fun ApplicationCall.passwordResetClientKey(): String? =
     request.origin.remoteHost
         .trim()
         .takeIf { it.isNotEmpty() }
+
+/** A small, strict payload prevents field injection and unbounded request buffering. */
+internal suspend fun ApplicationCall.receiveProjectName(): String {
+    require(request.contentType().match(ContentType.Application.Json)) { "Send the project name as JSON." }
+    val bytes = receiveChannel().readBuffer(4097L).readByteArray()
+    require(bytes.size <= 4096) { "Project rename request is too large." }
+    val request = try {
+        Json.decodeFromString<RenameProjectRequest>(bytes.decodeToString(throwOnInvalidSequence = true))
+    } catch (_: CharacterCodingException) {
+        throw IllegalArgumentException("Project names must use UTF-8.")
+    } catch (_: IllegalArgumentException) {
+        throw IllegalArgumentException("Send a projectName string and no other fields.")
+    }
+    return requireNotNull(request.projectName.normalizedLabel()) { "Enter a project name." }
+}
 
 private suspend fun ApplicationCall.receivePasswordResetRequest(): PasswordResetRequest {
     request.headers[HttpHeaders.ContentLength]

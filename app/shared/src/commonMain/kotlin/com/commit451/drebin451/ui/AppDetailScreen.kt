@@ -110,11 +110,13 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     var pendingDeletion by remember(app.id) { mutableStateOf<BuildDeletionConfirmation?>(null) }
 
     // Dismiss the current overlay or selection before allowing Back to leave the detail route.
-    val shouldIntercept = selection.active || showDeleteBuilds || pendingDeletion != null
-    DisposableEffect(navigator, shouldIntercept) {
+    val renaming = isOwner && state.renameDraft != null
+    val shouldIntercept = renaming || selection.active || showDeleteBuilds || pendingDeletion != null
+    DisposableEffect(navigator, shouldIntercept, renaming) {
         val removeInterceptor = if (shouldIntercept) {
             navigator.interceptBack {
                 when {
+                    renaming -> vm.editName(null)
                     pendingDeletion != null -> pendingDeletion = null
                     showDeleteBuilds -> showDeleteBuilds = false
                     else -> selection = selection.clear()
@@ -176,7 +178,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 AppBarSubtitleText(
-                                    text = "${app.projectId} • ${releaseCountLabel(app.versionCount)}",
+                                    text = app.releaseSummary(),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -270,7 +272,15 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                 )
                                 if (isOwner) {
                                     DropdownMenuItem(
-                                        enabled = !state.updatingIcon && !state.uploading,
+                                        enabled = state.canEditProject(user?.uid),
+                                        text = { Text("Rename project") },
+                                        onClick = {
+                                            appMenuExpanded = false
+                                            vm.editName(app.displayName)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        enabled = state.canEditProject(user?.uid),
                                         text = {
                                             Column {
                                                 Text(if (app.imageUrl.isBlank()) "Add icon" else "Change icon")
@@ -287,7 +297,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                     )
                                     if (app.imageUrl.isNotBlank()) {
                                         DropdownMenuItem(
-                                            enabled = !state.updatingIcon && !state.uploading,
+                                            enabled = state.canEditProject(user?.uid),
                                             text = { Text("Remove icon") },
                                             onClick = {
                                                 appMenuExpanded = false
@@ -307,7 +317,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Delete project") },
-                                        enabled = !state.uploading && !state.updatingIcon,
+                                        enabled = state.canEditProject(user?.uid),
                                         onClick = {
                                             appMenuExpanded = false
                                             confirmDeleteApp = true
@@ -330,7 +340,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
             )
         },
         floatingActionButton = {
-            if (isOwner && !selection.active && !state.updatingIcon) {
+            if (isOwner && !selection.active && !state.updatingProject) {
                 ExtendedFloatingActionButton(
                     onClick = { if (state.uploading) vm.cancelUpload() else launchPicker() },
                     icon = { Icon(if (state.uploading) Icons.Filled.Close else Icons.Filled.Add, null) },
@@ -345,7 +355,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     ) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val horizontalMargin = ContentLayout.horizontalMargin(maxWidth)
-            if (state.uploading || state.updatingIcon) {
+            if (state.uploading || state.updatingProject) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
             }
             if (state.loading) {
@@ -437,6 +447,35 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                 navigator.push(SubscriptionRoute)
             },
             onDismiss = vm::storageLimitUploadDialogShown,
+        )
+    }
+
+    if (renaming) {
+        DrebinAlertDialog(
+            onDismissRequest = { vm.editName(null) },
+            title = { Text("Rename project") },
+            text = {
+                OutlinedTextField(
+                    value = state.renameDraft.orEmpty(),
+                    onValueChange = vm::editName,
+                    enabled = !state.updatingProject,
+                    label = { Text("Project name") },
+                    singleLine = true,
+                    isError = state.nameProblem != null || state.renameError != null,
+                    supportingText = {
+                        Text(state.nameProblem ?: state.renameError ?: "Your releases and share links won’t change.")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = state.canSaveName, onClick = vm::saveName) {
+                    Text(if (state.updatingProject) "Saving…" else "Save")
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !state.updatingProject, onClick = { vm.editName(null) }) { Text("Cancel") }
+            },
         )
     }
 

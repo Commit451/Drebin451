@@ -22,9 +22,10 @@ A release holds **1–32 files**, each up to **1 GiB**, subject to account stora
 on demand, not stored as an extra copy. An uploaded ZIP stays intact. Android offers **Save as…** for
 every file. Drebin451 does not install, sign or convert distributions.
 
-Owners can add, change or remove the project icon. If a release contains an APK, Drebin451 can suggest
-its launcher icon automatically. An unreadable APK icon never prevents publishing, and manual icon
-choices take precedence.
+Open a project and choose **⋮ → Rename project** to edit its display name without publishing a release.
+The project ID, files and share links stay the same. From the same menu, **Add icon**, **Change icon**
+or **Remove icon** lets the owner customize the image. Use a PNG or JPEG up to 2 MiB and 2048 pixels
+per side. An APK can supply the initial icon automatically; manual icon choices take precedence.
 
 ## Keep one rolling release with GitHub Actions
 

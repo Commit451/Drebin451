@@ -61,7 +61,7 @@ internal suspend fun fetchBuildDeletionOptions(
 
 class AppDetailViewModel(initialApp: App) : ViewModel() {
     private val appId = initialApp.id
-    private var iconRevision = 0L
+    private var projectRevision = 0L
     private val completedDeletedVersionIds = MutableStateFlow<Set<String>>(emptySet())
     private val _state = MutableStateFlow(
         AppDetailState(
@@ -106,13 +106,13 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
     }
 
     private suspend fun refreshAfterCompletedDeletion() {
-        val revision = iconRevision
+        val revision = projectRevision
         val refreshedApp = runCatching { Api.app(appId) }.getOrNull()
         val refreshedVersions = runCatching { Api.appVersions(appId) }.getOrNull()
         if (refreshedApp == null && refreshedVersions == null) return
         _state.update { state ->
             state.copy(
-                app = refreshedApp?.takeIf { revision == iconRevision } ?: state.app,
+                app = refreshedApp?.takeIf { revision == projectRevision } ?: state.app,
                 versions = refreshedVersions?.items
                     ?.filterNot { it.id in completedDeletedVersionIds.value }
                     ?: state.versions,
@@ -129,9 +129,9 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
     fun refreshApp() {
         viewModelScope.launch {
             try {
-                val revision = iconRevision
+                val revision = projectRevision
                 val app = Api.app(appId)
-                if (revision == iconRevision) _state.update { it.copy(app = app) }
+                if (revision == projectRevision) _state.update { it.copy(app = app) }
             } catch (_: Throwable) {
                 // Keep the route-provided app cached. Version loading/deletion surfaces actionable
                 // errors; this refresh is best-effort so returning from Share picks up a new URL.
@@ -225,34 +225,53 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
         }
     }
 
+    /** A null draft closes the editor without changing the persisted name. */
+    internal fun editName(draft: String?) {
+        if (!_state.value.canEditProject(UserManager.current()?.uid)) return
+        _state.update { it.copy(renameDraft = draft, renameError = null) }
+    }
+
+    internal fun saveName() {
+        val current = _state.value
+        if (!current.canEditProject(UserManager.current()?.uid) || !current.canSaveName) return
+        val name = current.renameDraft?.trim() ?: return
+        updateProject("Project renamed") { Api.renameProject(appId, name) }
+    }
+
     /** Null means an explicit removal, never a cancelled file picker. */
     internal fun updateIcon(file: PickedFile?) {
         val current = _state.value
-        if (!current.app.isOwnedBy(UserManager.current()?.uid) || current.updatingIcon || current.uploading) {
+        if (!current.canEditProject(UserManager.current()?.uid) || current.renameDraft != null) {
             file?.close()
             return
         }
+        updateProject(if (file == null) "Icon removed" else "Icon updated") {
+            if (file == null) Api.deleteIcon(appId) else Api.updateIcon(appId, file)
+        }
+    }
+
+    private fun updateProject(message: String, request: suspend () -> App) {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            _state.update { it.copy(updatingIcon = true) }
+            _state.update { it.copy(updatingProject = true, renameError = null) }
             try {
-                val updated = if (file == null) Api.deleteIcon(appId) else Api.updateIcon(appId, file)
+                val updated = request()
                 check(updated.id == appId) { "Unexpected project returned." }
-                // Ignore stale refreshes started on return from the system image picker.
-                iconRevision++
+                // Don't let a refresh started before this edit restore an old name or icon.
+                projectRevision++
                 _state.update {
-                    it.copy(
-                        app = updated,
-                        updatingIcon = false,
-                        message = if (file == null) "Icon removed" else "Icon updated",
-                    )
+                    it.copy(app = updated, updatingProject = false, renameDraft = null, message = message)
                 }
-                AppListEvents.notifyIconChanged(updated)
+                AppListEvents.notifyProjectChanged(updated)
             } catch (cancelled: CancellationException) {
-                _state.update { it.copy(updatingIcon = false) }
+                _state.update { it.copy(updatingProject = false) }
                 throw cancelled
             } catch (t: Throwable) {
                 _state.update {
-                    it.copy(updatingIcon = false, message = t.message ?: "Couldn't update the icon.")
+                    if (it.renameDraft != null) {
+                        it.copy(updatingProject = false, renameError = t.message ?: "Couldn't rename the project.")
+                    } else {
+                        it.copy(updatingProject = false, message = t.message ?: "Couldn't update the icon.")
+                    }
                 }
             }
         }
@@ -266,7 +285,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
 
     internal fun upload(upload: ReleaseUpload) {
         val current = _state.value
-        if (!current.app.isOwnedBy(UserManager.current()?.uid) || current.uploading || current.updatingIcon) {
+        if (!current.canEditProject(UserManager.current()?.uid) || current.renameDraft != null) {
             upload.close()
             return
         }

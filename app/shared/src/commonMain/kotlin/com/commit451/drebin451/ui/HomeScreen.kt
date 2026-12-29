@@ -405,14 +405,6 @@ private fun AppCard(
                         }
                     }
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    app.projectId,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
                 if (isShared) {
                     Spacer(Modifier.height(2.dp))
                     Text(

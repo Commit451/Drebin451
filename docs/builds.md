@@ -94,7 +94,16 @@ A ZIP supplied as a distribution is an ordinary file inside the download-all arc
 
 ## Owner operations
 
+`PATCH /apps/{appId}` accepts just `projectName` and returns the updated project. The name must be
+nonblank and fit on one line (up to 128 characters). This doesn't publish a release or change the
+project ID, files, icon, or share links. Omit `projectName` on later uploads (or `project-name` in
+the Action) to preserve the edited name; an explicitly supplied name replaces it.
+
 ```sh
+# Rename the project without creating a release.
+curl --fail-with-body -X PATCH -H "X-API-Key: $DREBIN_API_KEY" -H 'Content-Type: application/json' \
+  --data '{"projectName":"Orbit Studio"}' "$project"
+
 # Remove one file; returns the updated release. To remove its last file, delete the release.
 curl --fail-with-body -X DELETE -H "X-API-Key: $DREBIN_API_KEY" "$release/files/$file_id"
 

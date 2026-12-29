@@ -44,6 +44,15 @@ internal class ReleaseDetailViewModel(app: App, release: AppVersion) : ViewModel
                 _state.update { it.copy(release = latest) }
             }
         }
+        // A direct release link can put the project editor above this screen in the back stack.
+        viewModelScope.launch {
+            AppListEvents.changes.collect { change ->
+                if (change is AppListEvents.ProjectChanged && change.project.id == app.id) {
+                    revision++
+                    _state.update { it.copy(app = change.project) }
+                }
+            }
+        }
         refreshApp()
     }
 
