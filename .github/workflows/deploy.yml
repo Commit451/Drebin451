@@ -1,5 +1,13 @@
 name: 🚀 Deploy
 on:
+  # Rebuild the production site from main after a version tag, without republishing APKs.
+  workflow_dispatch:
+    inputs:
+      deploy_web:
+        description: Deploy only the production website from main
+        type: boolean
+        required: true
+        default: false
   push:
     branches:
       - 'main'
@@ -26,7 +34,9 @@ env:
 
 jobs:
   test:
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    if: >-
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.deploy_web)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the code
@@ -290,9 +300,10 @@ jobs:
   deploy-web:
     needs: [test, changes, deploy-server]
     if: >-
-      !cancelled() && needs.test.result == 'success' && needs.changes.result == 'success' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.web == 'true' &&
-      (needs.deploy-server.result == 'success' || needs.changes.outputs.server != 'true')
+      !cancelled() && needs.test.result == 'success' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.deploy_web) ||
+       (github.event_name == 'push' && needs.changes.result == 'success' && needs.changes.outputs.web == 'true' &&
+        (needs.deploy-server.result == 'success' || needs.changes.outputs.server != 'true')))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the code
