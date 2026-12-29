@@ -76,7 +76,15 @@ fun HomeScreen() {
     val user by UserManager.user.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val launchPicker = rememberApkPicker { picked -> picked?.let { vm.upload(it) } }
-    var selectedTab by rememberSaveable { mutableStateOf(HomeTab.Yours) }
+    val tabPreference = rememberHomeTabPreference()
+    var selectedTab by rememberSaveable { mutableStateOf(tabPreference.load()) }
+
+    fun selectTab(tab: HomeTab) {
+        if (selectedTab == tab) return
+        selectedTab = tab
+        tabPreference.save(tab)
+    }
+
     // Hoisted above the loading/empty branches so swapping content never discards scroll state.
     val yoursListState = rememberLazyListState()
     val sharedListState = rememberLazyListState()
@@ -146,7 +154,7 @@ fun HomeScreen() {
             NavigationBar(containerColor = DrebinNavigationBarContainerColor()) {
                 NavigationBarItem(
                     selected = selectedTab == HomeTab.Yours,
-                    onClick = { selectedTab = HomeTab.Yours },
+                    onClick = { selectTab(HomeTab.Yours) },
                     icon = { Icon(Icons.Filled.Home, contentDescription = null) },
                     label = { Text("Yours") },
                     colors = NavigationBarItemDefaults.colors(
@@ -157,7 +165,7 @@ fun HomeScreen() {
                 )
                 NavigationBarItem(
                     selected = selectedTab == HomeTab.Shared,
-                    onClick = { selectedTab = HomeTab.Shared },
+                    onClick = { selectTab(HomeTab.Shared) },
                     icon = { Icon(Icons.Filled.Share, contentDescription = null) },
                     label = { Text("Shared") },
                     colors = NavigationBarItemDefaults.colors(
