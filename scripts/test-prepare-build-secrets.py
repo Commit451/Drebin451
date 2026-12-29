@@ -127,12 +127,12 @@ class PrepareBuildSecretsTest(unittest.TestCase):
         self.assertNotIn("SERVER_SECRETS_FILE=", self.environment_file.read_text())
         self.assert_no_secret_output(result)
 
-    def test_web_mode_does_not_require_runtime_credentials(self):
+    def test_web_mode_needs_neither_storage_bucket_nor_server_credentials(self):
         for name in RUNTIME_NAMES.values():
             del self.env[name]
         self.env["FIREBASE_WEB_CONFIG_BASE64"] = base64.b64encode(
             "\n".join(f"{name}=test-only" for name in [
-                "applicationId", "apiKey", "projectId", "storageBucket",
+                "applicationId", "apiKey", "projectId",
                 "gcmSenderId", "authDomain", "webClientId",
             ]).encode()
         ).decode()

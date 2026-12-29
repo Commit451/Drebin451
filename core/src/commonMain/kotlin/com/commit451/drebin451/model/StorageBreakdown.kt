@@ -27,7 +27,7 @@ data class AppStorageUsage(
     val versionCount: Int = 0,
     val bytes: Long = 0,
     /**
-     * True when [app] is a fallback reconstructed from version rows because the parent `apps`
+     * True when [app] is a fallback reconstructed from release rows because the parent `projects`
      * document is missing. Its bytes still count, but there is no detail screen to open.
      */
     val appMissing: Boolean = false,

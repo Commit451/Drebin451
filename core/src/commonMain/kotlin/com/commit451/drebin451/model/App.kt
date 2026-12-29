@@ -8,7 +8,7 @@ import kotlinx.serialization.Transient
 @Serializable
 data class App(
     val id: String = "",
-    val projectId: String = "",
+    @Required val projectId: String = "",
     val ownerUserId: String = "",
     val ownerName: String = "",
     val label: String = "",

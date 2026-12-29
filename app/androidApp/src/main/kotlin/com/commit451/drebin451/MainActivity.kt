@@ -17,7 +17,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.commit451.drebin451.appinfo.AppBuildInfo
 import com.commit451.drebin451.auth.initializeAuth
-import com.commit451.drebin451.push.PushData
 import com.commit451.drebin451.push.SelfUpdateNotifications
 import com.commit451.drebin451.share.DeepLink
 import com.commit451.drebin451.share.PendingDeepLink
@@ -106,21 +105,7 @@ class MainActivity : ComponentActivity() {
 
     /** Records an incoming deep link (if any) so the UI can navigate to it once routing is ready. */
     private fun captureDeepLink(intent: Intent?): Boolean {
-        // App/custom links arrive as intent.data. A "notification" FCM message tapped from the
-        // background is launched by the system with the message's data payload as extras, so fall
-        // back to the deep_link extra, then the appId/versionId pair.
-        val link = intent?.data?.toString()
-            ?: intent?.extras?.getString(PushData.DEEP_LINK)
-            ?: intent?.extras?.let { extras ->
-                val appId = extras.getString(PushData.APP_ID)
-                val versionId = extras.getString(PushData.VERSION_ID)
-                if (appId.isNullOrBlank() || versionId.isNullOrBlank()) {
-                    null
-                } else {
-                    PushData.appVersionDeepLink(appId, versionId)
-                }
-            }
-        val target = DeepLink.parse(link) ?: return false
+        val target = DeepLink.parse(intent?.dataString) ?: return false
         installHandoff.cancel()
         PendingDeepLink.set(target)
         return true

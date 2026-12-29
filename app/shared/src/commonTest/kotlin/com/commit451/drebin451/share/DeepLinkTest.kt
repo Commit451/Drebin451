@@ -1,6 +1,5 @@
 package com.commit451.drebin451.share
 
-import com.commit451.drebin451.push.PushData
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -56,26 +55,15 @@ class DeepLinkTest {
     }
 
     @Test
-    fun parses_private_push_app_version_deep_link() {
-        assertEquals(
-            AppVersionDeepLinkTarget(appId = "owner:com.example.app", versionId = "version-1"),
-            DeepLink.parse(PushData.appVersionDeepLink("owner:com.example.app", "version-1")),
-        )
-    }
-
-    @Test
-    fun private_push_app_version_deep_link_tolerates_trailing_slash_and_query() {
-        assertEquals(
-            AppVersionDeepLinkTarget(appId = "owner:com.example.app", versionId = "version-1"),
-            DeepLink.parse("drebin451://app/owner:com.example.app/version-1/?from=fcm"),
-        )
-    }
-
-    @Test
-    fun rejects_malformed_private_push_deep_links() {
-        assertNull(DeepLink.parse("drebin451://app/owner:com.example.app"))
-        assertNull(DeepLink.parse("drebin451://wrong/owner:com.example.app/version-1"))
-        assertNull(DeepLink.parse("https://drebin451.com/app/owner:com.example.app/version-1"))
+    fun only_the_current_release_link_opens_a_notification() {
+        val shareId = "test_app-0123456789_____"
+        val releaseId = "a16cbb8d-c3f5-4b3d-8e85-a4383154b744"
+        val link = ShareLinks.releaseUrl(shareId, releaseId)
+        assertEquals(ShareTarget.Release(shareId, releaseId), DeepLink.parse(link))
+        assertNull(DeepLink.parse("drebin451://app/owner:game/$releaseId"))
+        assertNull(DeepLink.parse("https://drebin451.com/app/$shareId/versions/$releaseId"))
+        assertNull(DeepLink.parse("https://drebin451.com/app/owner:game/$releaseId"))
+        assertNull(DeepLink.parse("https://drebin451.com//app/$shareId/releases/$releaseId"))
     }
 
     // --- parsePath: host-agnostic, used on web with window.location.pathname ---

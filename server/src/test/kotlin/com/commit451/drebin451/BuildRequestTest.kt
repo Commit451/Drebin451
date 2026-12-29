@@ -173,7 +173,17 @@ class BuildRequestTest {
     }
 
     @Test
-    fun `all new write routes require authentication`() = testApplication {
+    fun `retired routes are not registered`() = testApplication {
+        application { module() }
+        assertEquals(HttpStatusCode.NotFound, client.post("/v1/user/subscription/refresh").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/v1/billing/refresh").status)
+        assertEquals(HttpStatusCode.NotFound, client.get("/v1/apps/owner:game/versions").status)
+        assertEquals(HttpStatusCode.NotFound, client.get("/v1/apps/owner:game/versions/abc/download").status)
+        assertTrue(client.post("/v1/apps").status in setOf(HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed))
+    }
+
+    @Test
+    fun `release write and download routes require authentication`() = testApplication {
         application { module() }
         for (route in listOf("download", "files/def/download")) {
             assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/apps/owner:game/releases/abc/$route").status)

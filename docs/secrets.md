@@ -34,9 +34,9 @@ directory with owner-only permissions. `SERVER_SECRETS_FILE` identifies that fil
 
 Only this explicit production build embeds the JSON resource in the server fat jar. Ordinary
 builds, unit tests, Android APKs, and web bundles do not include it. The deploy account JSON remains
-separate and is never bundled. Cloud Run deploy clears the old Secret Manager bindings and runtime
-credential overrides so the server uses the bundled values. Deployment no longer accesses Secret
-Manager or creates secret versions.
+separate and is never bundled. Cloud Run deployment sets the complete environment from the
+workflow and clears secret bindings so runtime overrides cannot shadow the bundled credentials.
+Declare any additional production settings in the workflow.
 
 The jar and its container image contain extractable credentials: keep both private. They are pushed
 only to the private Artifact Registry repository, never GitHub release assets or Actions artifacts.
@@ -56,33 +56,11 @@ from Stripe's current subscription state; users with no billing history are skip
 
 Deployment authentication and runtime Firebase access are intentionally separate. The dedicated
 `github-actions-deploy@drebin451` account can deploy Cloud Run/Hosting, push Artifact Registry
-images, and manage the dedicated Cloud Scheduler job with `roles/cloudscheduler.admin`. It no longer
-needs Secret Manager access. The Firebase Admin account is not used to deploy and should
-retain only the Firestore, Firebase Auth, FCM, and other explicitly required runtime roles.
+images, and manage the dedicated Cloud Scheduler job with `roles/cloudscheduler.admin`.
+The Firebase Admin account is not used to deploy and should retain only the Firestore, Firebase
+Auth, FCM, and other explicitly required runtime roles.
 
-## Retiring the previous Secret Manager resources
-
-Deploy and verify the new Cloud Run revision before retiring existing secrets. Check that the
-serving revision has no secret references and that Firebase-backed requests, B2 storage, Stripe,
-and the scheduled reconciliation still work. Older revisions retain their original secret
-references; rolling back to those images will require the old secrets.
-
-Once the new deployment is verified and rollback to an old revision is no longer needed, delete
-these obsolete secrets (or destroy all their versions), then remove their unused Secret Manager
-IAM grants:
-
-- `drebin451-firebase-admin-json-base64`
-- `drebin451-b2-key-id`
-- `drebin451-b2-application-key`
-- `drebin451-stripe-secret-key`
-- `drebin451-stripe-webhook-secret`
-- `drebin451-cron-secret`
-
-This cleanup is a separate, irreversible operation, not an automatic deploy step. Both enabled
-and disabled versions count as active for [Secret Manager storage pricing](https://cloud.google.com/secret-manager/pricing).
-Removing Cloud Run bindings alone does not remove those stored versions or their storage charges.
-
-## Local fallbacks
+## Local development
 
 The following files are ignored:
 
@@ -113,11 +91,10 @@ The server resolves Firebase Admin credentials in this order:
 2. Raw `FIREBASE_SERVICE_ACCOUNT`
 3. `FIREBASE_SERVICE_ACCOUNT_PATH`
 4. Bundled `FIREBASE_SERVICE_ACCOUNT_BASE64`, when explicitly built for production
-5. The ignored historical local path under `server/src/main/resources`
 
-B2, Stripe, and cron credentials use nonblank runtime environment values first, then the bundled
-values. Existing B2 `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` and `CRON_SECRET` aliases still work
-as local overrides. Blank environment values do not hide bundled keys.
+The server does not discover credentials in the source tree. For local B2, Stripe and scheduler
+access, use the exact variable names in the table above. Nonblank environment values override
+the same key in the private build. Password reset requires `DREBIN451_FIREBASE_WEB_API_KEY`.
 
 ## Pull-request security
 
@@ -126,10 +103,11 @@ receives no production secrets, and deploy/release jobs only run from trusted pu
 referenced action is pinned to an immutable commit SHA, with Dependabot configured to propose
 GitHub Actions updates.
 
-## Before making the repository public
+## Credential hygiene
 
-The current repository history still contains deleted credentials and must be rewritten as the
-separate final publication step. At minimum:
+Keep sensitive files and generated outputs out of version control. Deleting credentials from
+the working tree does not remove them from history. Coordinate any history cleanup and key
+rotation with the project administrators:
 
 1. Remove every historical version/rename of Firebase Admin JSON, Android `google-services.json`,
    Android keystores, hardcoded signing passwords, and hardcoded Firebase API-key/client-config
@@ -144,7 +122,7 @@ separate final publication step. At minimum:
    deploy account's project-level `roles/iam.serviceAccountUser` grant to only the Cloud Run runtime
    service account. The server currently uses Firestore, Firebase Auth, FCM, and Backblaze B2.
 7. Consider replacing the dedicated deploy account's long-lived JSON key with GitHub OIDC/Google
-   Workload Identity Federation after this requested Actions-secret migration is stable.
+   Workload Identity Federation to avoid a long-lived deployment key.
 8. Decide whether the historical Android signing key needs rotation. If it has ever left trusted
    private storage, treat it as compromised; Play App Signing key rotation has separate constraints.
 9. Enable GitHub secret scanning/push protection and branch protection once repository visibility

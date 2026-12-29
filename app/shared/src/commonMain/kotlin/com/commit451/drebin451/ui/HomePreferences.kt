@@ -24,44 +24,39 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
+internal const val HOME_PREFERENCES_FILE = "home.preferences_pb"
 internal val HOME_TAB_KEY = stringPreferencesKey("selected-tab")
 private val WARNING_DISMISSED = booleanPreferencesKey("storage_limit_warning_dismissed")
 private val homePreferences = MutableStateFlow<HomePreferences?>(null)
 
-/** Start both reads during splash and let writes outlive the screen that initiated them. */
+/** Load home preferences during splash and let writes outlive the screen that initiated them. */
 internal fun startHomePreferences(
     dispatcher: CoroutineDispatcher,
     storage: (String) -> Storage<Preferences>,
 ) {
     val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    fun store(name: String) = PreferenceDataStoreFactory.create(
-        storage = storage(name),
+    val store = PreferenceDataStoreFactory.create(
+        storage = storage(HOME_PREFERENCES_FILE),
         corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
         scope = scope,
     )
-    // Retain the existing DataStore names so neither preference needs to be copied or reset.
-    val tabs = store("home.preferences_pb")
-    val warnings = store("storage_limit_warning.preferences_pb")
-    scope.launch { homePreferences.value = loadHomePreferences(tabs, warnings, scope) }
+    scope.launch { homePreferences.value = loadHomePreferences(store, scope) }
 }
 
 @Composable
 internal fun rememberHomePreferences(): HomePreferences? = homePreferences.collectAsState().value
 
 internal suspend fun loadHomePreferences(
-    tabs: DataStore<Preferences>,
-    warnings: DataStore<Preferences>,
+    store: DataStore<Preferences>,
     scope: CoroutineScope,
 ): HomePreferences {
-    val key = storageOrNull { tabs.data.first().asMap()[HOME_TAB_KEY] as? String }
-    val selected = HomeTab.entries.firstOrNull { it.storageKey == key } ?: HomeTab.Yours
-    val dismissed = storageOrNull { warnings.data.first()[WARNING_DISMISSED] } ?: false
-    return HomePreferences(tabs, warnings, scope, selected, dismissed)
+    val values = storageOrNull { store.data.first().asMap() }.orEmpty()
+    val selected = HomeTab.entries.firstOrNull { it.storageKey == values[HOME_TAB_KEY] } ?: HomeTab.Yours
+    return HomePreferences(store, scope, selected, dismissed = values[WARNING_DISMISSED] == true)
 }
 
 internal class HomePreferences(
-    private val tabs: DataStore<Preferences>,
-    private val warnings: DataStore<Preferences>,
+    private val store: DataStore<Preferences>,
     private val scope: CoroutineScope,
     initialTab: HomeTab,
     dismissed: Boolean,
@@ -76,7 +71,7 @@ internal class HomePreferences(
         if (requested.getAndUpdate { tab } == tab) return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val saved = storageOrNull {
-                tabs.edit { prefs ->
+                store.edit { prefs ->
                     if (requested.value == tab) prefs[HOME_TAB_KEY] = tab.storageKey
                 }
             }
@@ -90,7 +85,7 @@ internal class HomePreferences(
         if (storageWarningDismissed) return
         storageWarningDismissed = true
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            storageOrNull { warnings.edit { it[WARNING_DISMISSED] = true } }
+            storageOrNull { store.edit { it[WARNING_DISMISSED] = true } }
         }
     }
 }

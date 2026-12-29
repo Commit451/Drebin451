@@ -9,8 +9,7 @@ import kotlinx.serialization.Serializable
  * instantiate it even when the `config/app` doc is absent or only partially filled in.
  *
  * Property names must match the `config/app` Firestore document's field names exactly — Firestore's
- * bean mapper binds by name (no kotlinx aliases), so a mismatch silently leaves the field at its
- * default (which is how an earlier `disableApp`-vs-`disabled` mismatch disabled the kill-switch).
+ * bean mapper binds by name, so a mismatch silently leaves the field at its default.
  */
 @Serializable
 data class Config(

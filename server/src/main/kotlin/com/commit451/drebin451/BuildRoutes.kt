@@ -12,6 +12,7 @@ import com.commit451.drebin451.firebase.StorageQuotaExceededException
 import com.commit451.drebin451.firebase.UploadPolicy
 import com.commit451.drebin451.firebase.acceptsLauncherIcon
 import com.commit451.drebin451.firebase.requireUploader
+import com.commit451.drebin451.share.ShareLinks
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -29,10 +30,9 @@ internal fun notifyFollowers(publication: Publication) {
     val (app, version) = publication
     Messenger.sendNewVersion(
         appId = app.id,
-        versionId = version.id,
         title = app.label.ifBlank { app.projectId },
         body = newVersionPushBody(version.versionName, version.note),
-        deepLink = newVersionPushDeepLink(app.shareId, version.id),
+        deepLink = ShareLinks.releaseUrl(app.shareId, version.id),
     )
 }
 

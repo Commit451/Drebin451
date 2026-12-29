@@ -11,10 +11,6 @@ import io.ktor.server.routing.RoutingContext
 const val ApiKeyHeader = "X-API-Key"
 
 /**
- * An authenticated caller resolved from either an API key or Firebase ID token. When [apiKeyUser]
- * is non-null, the caller came from [ApiKeyHeader] and already has a persisted Firestore user.
- */
-/**
  * Resolves request credentials with API keys taking precedence over Firebase bearer tokens. Invalid
  * API keys do not fall through to bearer auth: if a client sends [ApiKeyHeader], that credential is
  * authoritative for the request.
@@ -31,17 +27,8 @@ internal suspend fun authenticateRequest(
         return AuthenticatedCredential(auth = user.toAuthUser(), apiKeyUser = user)
     }
 
-    val idToken = authorization
-        ?.removePrefix("Bearer ")
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-        ?: return null
-
-    return try {
-        AuthenticatedCredential(auth = verifyFirebaseToken(idToken))
-    } catch (_: FirebaseAuthException) {
-        null
-    }
+    val auth = authenticateFirebaseRequest(authorization, verifyFirebaseToken) ?: return null
+    return AuthenticatedCredential(auth = auth)
 }
 
 /**

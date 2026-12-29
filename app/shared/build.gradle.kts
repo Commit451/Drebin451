@@ -35,7 +35,6 @@ abstract class GenerateFirebaseWebConfigTask : DefaultTask() {
             "applicationId",
             "apiKey",
             "projectId",
-            "storageBucket",
             "gcmSenderId",
             "authDomain",
             "webClientId",
@@ -58,7 +57,6 @@ abstract class GenerateFirebaseWebConfigTask : DefaultTask() {
                 public const val APPLICATION_ID: String = "${values.getValue("applicationId").toKotlinStringLiteral()}"
                 public const val API_KEY: String = "${values.getValue("apiKey").toKotlinStringLiteral()}"
                 public const val PROJECT_ID: String = "${values.getValue("projectId").toKotlinStringLiteral()}"
-                public const val STORAGE_BUCKET: String = "${values.getValue("storageBucket").toKotlinStringLiteral()}"
                 public const val GCM_SENDER_ID: String = "${values.getValue("gcmSenderId").toKotlinStringLiteral()}"
                 public const val AUTH_DOMAIN: String = "${values.getValue("authDomain").toKotlinStringLiteral()}"
                 public const val WEB_CLIENT_ID: String = "${values.getValue("webClientId").toKotlinStringLiteral()}"

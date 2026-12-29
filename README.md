@@ -53,9 +53,9 @@ For just a DMG use `files: dist/MyGame.dmg`. Omit `keep-latest` to keep previous
 complete new release succeeds. Don't use it in separate platform jobs: each would replace the
 other jobs' files. To add a file later, use `add-to-release-id` instead.
 
-This is a breaking release. Use the [v2 action](https://github.com/Commit451/drebin451-release)
-with the matching server. See the [release API](docs/builds.md) for uploads, downloads, replacement
-and deletion, and [BUILD.md](BUILD.md) for development and rollout.
+See the [GitHub Action](https://github.com/Commit451/drebin451-release) and the
+[release API](docs/builds.md) for uploads, downloads, replacement and deletion.
+[BUILD.md](BUILD.md) covers development and deployment.
 
 ## License
 

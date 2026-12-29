@@ -82,6 +82,18 @@ class AuthTest {
     }
 
     @Test
+    fun `ordinary routes reject raw authorization values without calling Firebase`() = runBlocking {
+        for (header in listOf("firebase-token", "Basic abc", "Bearer ")) {
+            assertNull(authenticateRequest(
+                apiKey = null,
+                authorization = header,
+                resolveApiKey = { error("No API key supplied") },
+                verifyFirebaseToken = { error("Expected a Bearer header") },
+            ))
+        }
+    }
+
+    @Test
     fun `firebase-only account deletion auth trims bearer token`() = runBlocking {
         val auth = authenticateFirebaseRequest(
             authorization = "Bearer firebase-token  ",

@@ -3,6 +3,7 @@ package com.commit451.drebin451.follow
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -14,12 +15,22 @@ class FollowPreferencesStoreTest {
 
     @Test
     fun initSeedsCacheFromPersistedFollowSet() = runBlocking {
-        val store = fakeStore(preferencesOf(FOLLOWED_APP_IDS_KEY to setOf("app-1")))
+        val store = fakeStore(preferencesOf(FOLLOWED_PROJECT_IDS_KEY to setOf("app-1")))
 
         FollowPreferencesStore.init(store)
 
         assertTrue(FollowPreferencesStore.isFollowing("app-1"))
         assertFalse(FollowPreferencesStore.isFollowing("app-2"))
+    }
+
+    @Test
+    fun packageSubscriptionsDoNotCountAsProjectFollows() = runBlocking {
+        val packageIds = stringSetPreferencesKey("followed_app_ids")
+        val store = fakeStore(preferencesOf(packageIds to setOf("owner:game")))
+        FollowPreferencesStore.init(store)
+        assertFalse(FollowPreferencesStore.isFollowing("owner:game"))
+        FollowPreferencesStore.add("owner:game")
+        assertTrue(FollowPreferencesStore.isFollowing("owner:game"))
     }
 
     @Test

@@ -12,7 +12,6 @@ import com.commit451.drebin451.navigation.AppRoute
 import com.commit451.drebin451.navigation.LoginRoute
 import com.commit451.drebin451.navigation.ShareLandingRoute
 import com.commit451.drebin451.navigation.requestedPublicLandingRoute
-import com.commit451.drebin451.share.DeepLinkTarget
 import com.commit451.drebin451.share.PendingDeepLink
 import com.commit451.drebin451.share.ShareTarget
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,15 +20,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Web previews only public shares. Native links and private notifications go straight to auth. */
+/** Web previews shares before login. Android opens links and notifications after login. */
 internal fun loggedOutRoute(
-    pending: DeepLinkTarget?,
+    pending: ShareTarget?,
     showAbout: Boolean,
     publicLandingRoute: AppRoute?,
 ): AppRoute = when {
     !showAbout -> LoginRoute()
-    pending is ShareTarget -> ShareLandingRoute(pending)
-    pending != null -> LoginRoute()
+    pending != null -> ShareLandingRoute(pending)
     else -> publicLandingRoute ?: AboutRoute
 }
 

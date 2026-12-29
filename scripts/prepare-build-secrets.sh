@@ -174,7 +174,7 @@ import os
 from pathlib import Path
 
 required = {
-    "applicationId", "apiKey", "projectId", "storageBucket",
+    "applicationId", "apiKey", "projectId",
     "gcmSenderId", "authDomain", "webClientId",
 }
 values = {}

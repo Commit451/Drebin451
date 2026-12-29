@@ -78,15 +78,12 @@ internal const val CronSecretHeader = "X-Cron-Secret"
 
 internal const val PasswordResetRequestMaxBytes = 1024L
 
-/** Base for App Links embedded in push notifications (see the Android manifest intent filter). */
-private const val DEEP_LINK_BASE = "https://drebin451.com"
-
 private val PasswordResetRequestJson = Json { ignoreUnknownKeys = true }
 
 internal fun configuredCronSecret(
     env: Map<String, String> = System.getenv(),
     bundled: Map<String, String> = ServerSecrets.bundled,
-): String? = serverSecret("DREBIN451_CRON_SECRET", "CRON_SECRET", env = env, bundled = bundled)
+): String? = serverSecret("DREBIN451_CRON_SECRET", env = env, bundled = bundled)
 
 internal fun isAuthorizedCronSecret(presented: String?, configured: String?): Boolean {
     val expected = configured?.takeIf { it.isNotBlank() } ?: return false
@@ -117,12 +114,6 @@ internal fun newVersionPushBody(versionName: String, note: String): String {
     val base = "${versionName.ifBlank { "A new release" }} is available"
     val normalizedNote = normalizeVersionNote(note)
     return if (normalizedNote.isBlank()) base else "$base\n$normalizedNote"
-}
-
-internal fun newVersionPushDeepLink(shareId: String, versionId: String): String {
-    require(shareId.isNotBlank()) { "shareId is required" }
-    require(versionId.isNotBlank()) { "versionId is required" }
-    return "$DEEP_LINK_BASE/app/$shareId/releases/$versionId"
 }
 
 internal fun appIconUrl(
@@ -301,13 +292,6 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
         // Reconcile the user's server-side plan from Stripe. Webhooks should normally keep this fresh,
         // but the client can call this after returning from Checkout/Portal or on manual refresh.
         post("/$prefix/billing/refresh") {
-            val auth = requireUser() ?: return@post
-            currentUser(auth)
-            call.respond(Firebasis.refreshStripePlan(auth.uid))
-        }
-
-        // Backward-compatible alias for older clients that still call the previous subscription-refresh path.
-        post("/$prefix/user/subscription/refresh") {
             val auth = requireUser() ?: return@post
             currentUser(auth)
             call.respond(Firebasis.refreshStripePlan(auth.uid))

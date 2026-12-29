@@ -124,24 +124,11 @@ class PasswordResetTest {
     }
 
     @Test
-    fun `password reset uses the canonical Firebase web API key environment value`() {
-        assertEquals(
-            "canonical-key",
-            firebaseWebApiKey(
-                mapOf(
-                    "DREBIN451_FIREBASE_WEB_API_KEY" to " canonical-key ",
-                    "FIREBASE_WEB_API_KEY" to "legacy-key",
-                ),
-            ),
-        )
-    }
-
-    @Test
-    fun `password reset keeps the legacy Firebase web API key environment fallback`() {
-        assertEquals(
-            "legacy-key",
-            firebaseWebApiKey(mapOf("FIREBASE_WEB_API_KEY" to " legacy-key ")),
-        )
+    fun `password reset uses only the configured Drebin451 web key`() {
+        assertEquals("configured", firebaseWebApiKey(mapOf("DREBIN451_FIREBASE_WEB_API_KEY" to " configured ")))
+        assertFailsWith<IllegalStateException> {
+            firebaseWebApiKey(mapOf("FIREBASE_WEB_API_KEY" to "unrelated"))
+        }
     }
 
     @Test

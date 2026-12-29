@@ -1,5 +1,6 @@
 package com.commit451.drebin451.model
 
+import kotlinx.serialization.Required
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
@@ -8,11 +9,11 @@ import kotlinx.serialization.Transient
 data class AppVersion(
     val id: String = "",
     val appId: String = "",
-    val projectId: String = "",
+    @Required val projectId: String = "",
     val ownerUserId: String = "",
     val versionName: String = "",
     val note: String = "",
-    val files: List<ReleaseFile> = emptyList(),
+    @Required val files: List<ReleaseFile> = emptyList(),
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
 ) {
