@@ -7,7 +7,7 @@ import com.commit451.drebin451.api.HttpException
 import io.ktor.http.HttpStatusCode
 
 private const val UploadStorageLimitDialogMessage =
-    "Your APK couldn't be uploaded because your account is out of storage. " +
+    "Your file couldn't be uploaded because your account is out of storage. " +
             "Upgrade your plan to add more space, then try uploading again."
 
 internal fun uploadStorageLimitDialogMessage(t: Throwable): String? =

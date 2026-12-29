@@ -1,4 +1,4 @@
 package com.commit451.drebin451.file
 
-/** Where an in-flight APK action is: idle, downloading the APK, handing off to the installer, or failed. */
-enum class InstallPhase { Idle, Downloading, Installing, Error }
+/** Android may hand an APK to the installer or save a regular file to a chosen destination. */
+enum class InstallPhase { Idle, Downloading, Installing, Saved, Error }

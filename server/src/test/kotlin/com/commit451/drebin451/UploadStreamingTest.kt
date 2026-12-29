@@ -11,22 +11,22 @@ import kotlin.test.assertFailsWith
 class UploadStreamingTest {
 
     @Test
-    fun `maximum APK upload size is one gibibyte`() {
-        assertEquals(1L shl 30, MAX_APK_UPLOAD_BYTES)
+    fun `maximum file upload size is one gibibyte`() {
+        assertEquals(1L shl 30, MAX_UPLOAD_BYTES)
     }
 
     @Test
     fun `upload size accepts one gibibyte and rejects anything larger`() {
-        requireApkUploadSize(MAX_APK_UPLOAD_BYTES)
+        requireUploadSize(MAX_UPLOAD_BYTES)
 
         assertFailsWith<IllegalArgumentException> {
-            requireApkUploadSize(MAX_APK_UPLOAD_BYTES + 1)
+            requireUploadSize(MAX_UPLOAD_BYTES + 1)
         }
     }
 
     @Test
     fun `upload size rejects an empty file`() {
-        assertFailsWith<IllegalArgumentException> { requireApkUploadSize(0) }
+        assertFailsWith<IllegalArgumentException> { requireUploadSize(0) }
     }
 
     @Test

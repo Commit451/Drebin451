@@ -2,7 +2,6 @@ package com.commit451.drebin451.file
 
 import android.content.ContentResolver
 import android.net.Uri
-import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -13,21 +12,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
 private const val MAX_RESPONSE_BYTES = 1024 * 1024
-private lateinit var apkContentResolver: ContentResolver
+private lateinit var fileContentResolver: ContentResolver
 
-internal fun initializeApkUpload(contentResolver: ContentResolver) {
-    apkContentResolver = contentResolver
+internal fun initializeFileUpload(contentResolver: ContentResolver) {
+    fileContentResolver = contentResolver
 }
 
-actual suspend fun uploadPickedApk(
-    picked: PickedApk,
+internal actual suspend fun uploadPickedFile(
+    picked: PickedFile,
     uploadUrl: String,
     bearerToken: String,
-    retainOnUnauthorized: Boolean,
+    headers: Map<String, String>,
+    maxBytes: Long,
 ): PlatformUploadResponse = coroutineScope {
     val connection = URL(uploadUrl).openConnection() as HttpURLConnection
     // This sibling reacts to parent cancellation even while blocking URLConnection I/O is in progress.
@@ -52,25 +53,16 @@ actual suspend fun uploadPickedApk(
                 connection.setChunkedStreamingMode(256 * 1024)
             }
             connection.setRequestProperty("Authorization", "Bearer $bearerToken")
-            connection.setRequestProperty("Content-Type", "application/vnd.android.package-archive")
-            connection.setRequestProperty(
-                "X-Apk-File-Name-Base64",
-                Base64.encodeToString(picked.fileName.encodeToByteArray(), Base64.NO_WRAP),
-            )
+            headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
 
-            connection.outputStream.buffered(256 * 1024).use { output ->
-                val uri = Uri.parse(picked.sourceId)
-                val input = apkContentResolver.openInputStream(uri)
-                    ?: throw IllegalArgumentException("Could not open the selected APK.")
-                input.use {
-                    val buffer = ByteArray(256 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                    }
-                }
+            val input = fileContentResolver.openInputStream(Uri.parse(picked.sourceId))
+                ?: throw IllegalArgumentException("Could not open the selected file.")
+            input.use {
+                val output = connection.outputStream.buffered(256 * 1024)
+                // Closing a chunked stream signals a successful end-of-body. On a provider error,
+                // cancellation or size violation disconnect instead of publishing a partial file.
+                input.sendFileTo(output, picked.sizeBytes, maxBytes)
+                output.close()
             }
 
             val statusCode = connection.responseCode
@@ -86,7 +78,21 @@ actual suspend fun uploadPickedApk(
     }
 }
 
-actual suspend fun discardPickedApk(picked: PickedApk) = Unit
+internal suspend fun InputStream.sendFileTo(output: OutputStream, expectedSize: Long, maxBytes: Long) {
+    val buffer = ByteArray(256 * 1024)
+    var total = 0L
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val read = read(buffer)
+        currentCoroutineContext().ensureActive()
+        if (read < 0) break
+        total += read
+        require(total <= maxBytes) { "The selected file is too large." }
+        output.write(buffer, 0, read)
+    }
+    require(total > 0L) { "The selected file is empty." }
+    require(expectedSize < 0 || total == expectedSize) { "The file changed during upload. Try again." }
+}
 
 private fun InputStream.readUtf8Limited(maxBytes: Int): String {
     val output = ByteArrayOutputStream()

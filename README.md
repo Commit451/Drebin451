@@ -1,37 +1,49 @@
 # Drebin451
 
-[![Download APK](https://img.shields.io/badge/Download-APK-4c1)](https://github.com/Commit451/Drebin451/releases/latest/download/Drebin451.apk)
+[![Download the Android app](https://img.shields.io/badge/Download-APK-4c1)](https://github.com/Commit451/Drebin451/releases/latest/download/Drebin451.apk)
 
-Ship Android apps privately. Uploading apps to the Play Store for testing purposes is possible, 
-but there are lots of steps and hurdles to do so. Drebin451 fills the gap and lets you easily share
-and distribute your apps while getting them ready for prime time.
+Share a build of your app, game, or project with one link. Upload a DMG, EXE, IPA, APK,
+ZIP or any other single file up to **1 GiB**. For a folder or several files, make a ZIP first.
+Drebin451 distributes the file as uploaded; it doesn't run, unpack, sign or convert it.
 
-## Uploading
+## Share a project
 
-There are a few ways you can upload your app to Drebin451. APKs up to **1 GiB** are supported; the
-browser, Android app, and official release action stream the file instead of loading the entire APK
-into memory. The production API uses end-to-end HTTP/2 so Cloud Run does not apply its 32 MiB
-HTTP/1 request limit.
+1. Sign in at [Drebin451.com](https://drebin451.com) or in the Android app. Choose **Upload file**.
+2. For non-APKs, pick a project name, stable project ID and optional version label. For APKs,
+   Drebin451 reads the package, version, label and launcher icon automatically.
+3. Open the project menu to **Add icon**, **Change icon**, **Remove icon** or **Share project**.
+   Anyone with the link can preview the name and icon. Downloads require sign-in.
+4. Choose **Upload version** inside the project next time, even if the filename changes. The project
+   link stays the same. Use a link to a specific release only if you plan to keep that build.
 
-### Manual upload
+Web browsers download all file types. On Android, **Install** is available for APKs and **Save as…**
+for other files. Device-specific packaging and installation requirements still apply.
 
-Go to [Drebin451.com](https://drebin451.com) to create an account and upload an APK to install or
-share.
+## Publish a rolling macOS build
 
-### API upload
+Create an API key in Settings and save it as an Actions secret named `DREBIN_API_KEY`.
+Place this step after the build in your GitHub workflow:
 
-After creating an account, you can create an API key in the Settings and use that to deploy your APK
-in any workflow you'd like. One such way is via GitHub Actions:
-https://github.com/Commit451/drebin451-release
-
-```
-- name: Publish APK to Drebin451
-  uses: Commit451/drebin451-release@v1
+```yaml
+- name: Publish the latest Mac build
+  uses: Commit451/drebin451-release@70d60f90dcd5a2790991ebfeda70cc96c3c9bf6a
   with:
     api-key: ${{ secrets.DREBIN_API_KEY }}
-    apk-path: app/androidApp/build/outputs/apk/release/androidApp-release.apk
-    note: ${{ github.event.head_commit.message }}
+    file-path: dist/MyGame.dmg
+    project-id: my-game-macos
+    project-name: My Game for Mac
+    version-name: "Build ${{ github.run_number }}"
+    keep-latest: true
 ```
+
+**`keep-latest` retires every previous build in this project**, not just files with the same
+extension. Give each platform or release channel its own ID if it needs a separate rolling build.
+Omit the flag to keep history, or use `replace-version-id` instead to replace just one build.
+Existing `apk-path` workflows continue to use Android manifest metadata.
+
+See the [release action](https://github.com/Commit451/drebin451-release) for inputs including `icon-path`
+and `note`, the [build API](docs/builds.md) for upload, download, replacement and deletion examples,
+and [BUILD.md](BUILD.md) for development and verification.
 
 ## License
 

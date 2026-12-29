@@ -58,9 +58,10 @@ internal fun AppShareScreen(route: AppShareRoute) {
     val clipboard = LocalClipboardManager.current
     val share = rememberShareLauncher()
     val app = state.app
-    val appName = app.label.ifBlank { app.applicationId }
+    val appName = app.displayName
     val link = app.shareId.takeIf { it.isNotBlank() }?.let { ShareLinks.appUrl(it) }
-    val isOwner = app.ownerUserId == UserManager.current()?.uid
+    val user by UserManager.user.collectAsStateWithLifecycle()
+    val isOwner = app.isOwnedBy(user?.uid)
     var confirmRefresh by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.message) {
@@ -76,7 +77,7 @@ internal fun AppShareScreen(route: AppShareRoute) {
                 title = {
                     Column {
                         AppBarTitleText(
-                            text = "Share app",
+                            text = "Share project",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -125,7 +126,7 @@ internal fun AppShareScreen(route: AppShareRoute) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                app.applicationId,
+                                app.displayId,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -142,7 +143,7 @@ internal fun AppShareScreen(route: AppShareRoute) {
                     ) {
                         Text(
                             "Anyone signed in with this link can add \"$appName\" to their Shared tab. " +
-                                    "Only the owner can upload or delete the app.",
+                                    "Only the owner can upload files or delete the project.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         if (link == null) {

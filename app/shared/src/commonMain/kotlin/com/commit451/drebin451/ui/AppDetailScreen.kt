@@ -68,7 +68,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.commit451.drebin451.auth.UserManager
 import com.commit451.drebin451.file.InstallPhase
 import com.commit451.drebin451.file.rememberApkInstaller
-import com.commit451.drebin451.file.rememberApkPicker
+import com.commit451.drebin451.file.rememberFilePicker
 import com.commit451.drebin451.follow.isPushSupported
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.navigation.AppDetailRoute
@@ -87,13 +87,15 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     val state by vm.state.collectAsStateWithLifecycle()
     val app = state.app
     val snackbarHostState = remember { SnackbarHostState() }
-    val launchPicker = rememberApkPicker { picked -> picked?.let { vm.upload(it) } }
+    val launchPicker = rememberBuildPicker(target = app, onError = vm::notify, onUpload = vm::upload)
+    val launchIconPicker = rememberFilePicker(iconsOnly = true, onError = vm::notify) { vm.updateIcon(it) }
     val installer = rememberApkInstaller()
     // Owner-only actions (upload/delete) are hidden for shared apps — any signed-in user can view
     // and install/download, but only the owner manages uploads. Shared users can remove the app from
     // their own Shared collection.
-    val currentUid = UserManager.current()?.uid
-    val isOwner = app.ownerUserId == currentUid
+    val user by UserManager.user.collectAsStateWithLifecycle()
+    val isOwner = app.isOwnedBy(user?.uid)
+    var confirmRemoveIcon by remember(app.id) { mutableStateOf(false) }
     // Following is available wherever push is (Android) — owners included, since uploads can come
     // from CI / the API, not just from this device. Hidden on web (no push there).
     val showFollow = isPushSupported()
@@ -135,10 +137,10 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
 
     route.selfUpdate?.let { SelfUpdateEffect(it, state, installer, vm::notify) }
 
-    // Surface install failures (download error, or the unknown-sources permission left off).
+    // Also confirm when a regular file has been saved via the system picker.
     LaunchedEffect(installer.state) {
         val install = installer.state
-        if (install.phase == InstallPhase.Error && install.message.isNotBlank()) {
+        if (install.message.isNotBlank()) {
             snackbarHostState.showSnackbar(install.message)
         }
     }
@@ -180,12 +182,12 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 AppBarTitleText(
-                                    text = app.label.ifBlank { app.applicationId },
+                                    text = app.displayName,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 AppBarSubtitleText(
-                                    text = app.applicationId,
+                                    text = app.displayId,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -264,20 +266,46 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                         }
                         Box {
                             IconButton(onClick = { appMenuExpanded = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "App options")
+                                Icon(Icons.Default.MoreVert, contentDescription = "Project options")
                             }
                             DropdownMenu(
                                 expanded = appMenuExpanded,
                                 onDismissRequest = { appMenuExpanded = false },
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Share app") },
+                                    text = { Text("Share project") },
                                     onClick = {
                                         appMenuExpanded = false
                                         navigator.push(AppShareRoute(app))
                                     },
                                 )
                                 if (isOwner) {
+                                    DropdownMenuItem(
+                                        enabled = !state.updatingIcon && !state.uploading,
+                                        text = {
+                                            Column {
+                                                Text(if (app.imageUrl.isBlank()) "Add icon" else "Change icon")
+                                                Text(
+                                                    "PNG/JPEG • 2 MiB • 2048 × 2048 max",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            appMenuExpanded = false
+                                            launchIconPicker()
+                                        },
+                                    )
+                                    if (app.imageUrl.isNotBlank()) {
+                                        DropdownMenuItem(
+                                            enabled = !state.updatingIcon && !state.uploading,
+                                            text = { Text("Remove icon") },
+                                            onClick = {
+                                                appMenuExpanded = false
+                                                confirmRemoveIcon = true
+                                            },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Delete builds") },
                                         enabled = state.versions.isNotEmpty() && !state.loading &&
@@ -289,7 +317,8 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Delete app") },
+                                        text = { Text("Delete project") },
+                                        enabled = !state.uploading && !state.updatingIcon,
                                         onClick = {
                                             appMenuExpanded = false
                                             confirmDeleteApp = true
@@ -297,7 +326,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                     )
                                 } else {
                                     DropdownMenuItem(
-                                        text = { Text("Delete from Shared") },
+                                        text = { Text("Remove from Shared") },
                                         onClick = {
                                             appMenuExpanded = false
                                             confirmDeleteShared = true
@@ -312,11 +341,11 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
             )
         },
         floatingActionButton = {
-            if (isOwner && !selection.active) {
+            if (isOwner && !selection.active && !state.updatingIcon) {
                 ExtendedFloatingActionButton(
-                    onClick = { if (!state.uploading) launchPicker() },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text(if (state.uploading) "Uploading…" else "Upload version") },
+                    onClick = { if (state.uploading) vm.cancelUpload() else launchPicker() },
+                    icon = { Icon(if (state.uploading) Icons.Filled.Close else Icons.Filled.Add, null) },
+                    text = { Text(if (state.uploading) "Cancel upload" else "Upload version") },
                     shape = DrebinFabShape,
                     containerColor = DrebinFabContainerColor(),
                     contentColor = DrebinFabContentColor(),
@@ -327,7 +356,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     ) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val horizontalMargin = ContentLayout.horizontalMargin(maxWidth)
-            if (state.uploading) {
+            if (state.uploading || state.updatingIcon) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
             }
             if (state.loading) {
@@ -339,7 +368,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (state.versions.isEmpty()) {
-                        EmptyVersions()
+                        EmptyVersions(isOwner)
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -358,8 +387,8 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                     selectionMode = selection.active,
                                     selected = version.id in selection.versionIds,
                                     installSupported = installer.supported,
-                                    installActionLabel = installer.actionLabel,
-                                    installBusyLabel = installer.busyLabel,
+                                    installActionLabel = installer.actionLabel(version),
+                                    installBusyLabel = installer.busyLabel(version),
                                     installing = installer.state.versionId == version.id &&
                                             (installer.state.phase == InstallPhase.Downloading ||
                                                     installer.state.phase == InstallPhase.Installing),
@@ -428,13 +457,30 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
         )
     }
 
+    if (isOwner && confirmRemoveIcon) {
+        DrebinAlertDialog(
+            onDismissRequest = { confirmRemoveIcon = false },
+            title = { Text("Remove icon?") },
+            text = { Text("${app.displayName} will use the default project icon.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemoveIcon = false
+                    vm.updateIcon(null)
+                }) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoveIcon = false }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (confirmDeleteApp) {
-        val name = app.label.ifBlank { app.applicationId }
+        val name = app.displayName
         val count = app.versionCount
         val versionsLabel = if (count == 1) "1 version" else "$count versions"
         DrebinAlertDialog(
             onDismissRequest = { confirmDeleteApp = false },
-            title = { Text("Delete app?") },
+            title = { Text("Delete project?") },
             text = {
                 Text("This permanently deletes \"$name\" and its $versionsLabel. This can't be undone.")
             },
@@ -451,18 +497,18 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     }
 
     if (confirmDeleteShared) {
-        val name = app.label.ifBlank { app.applicationId }
+        val name = app.displayName
         DrebinAlertDialog(
             onDismissRequest = { confirmDeleteShared = false },
-            title = { Text("Delete shared app?") },
+            title = { Text("Remove shared project?") },
             text = {
-                Text("\"$name\" will be removed from your Shared tab. The owner's app is untouched.")
+                Text("\"$name\" will be removed from your Shared tab. The owner's files won't change.")
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDeleteShared = false
                     vm.deleteSharedApp()
-                }) { Text("Delete") }
+                }) { Text("Remove") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDeleteShared = false }) { Text("Cancel") }
@@ -472,7 +518,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
 
     if (showDeleteBuilds && isOwner) {
         DeleteBuildsSheet(
-            appName = app.label.ifBlank { app.applicationId },
+            appName = app.displayName,
             loadOptions = vm::loadBuildDeletionOptions,
             onSelect = {
                 showDeleteBuilds = false
@@ -538,7 +584,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
         DrebinAlertDialog(
             onDismissRequest = { versionPendingNoteDelete = null },
             title = { Text("Delete note?") },
-            text = { Text("This clears the note for \"$name\". The APK version will stay available.") },
+            text = { Text("This clears the note for \"$name\". The file will stay available.") },
             confirmButton = {
                 TextButton(onClick = {
                     vm.deleteVersionNote(version)
@@ -565,7 +611,7 @@ private fun EditVersionNoteDialog(
         title = { Text(if (version.note.isBlank()) "Add note" else "Edit note") },
         text = {
             Column {
-                Text("Notes are shown on this APK version and can be changed later.")
+                Text("Notes are shown with this version and can be changed later.")
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = note,
@@ -699,14 +745,15 @@ private fun VersionCard(
                 )
             }
             Spacer(Modifier.height(2.dp))
-            // Created time is the API/Firestore timestamp for this uploaded APK row.
+            // Created time is the API/Firestore timestamp for this uploaded file.
             Text(
                 "Created ${formatRelativeTime(version.createdAt)}",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                "${version.fileName} • ${formatSize(version.fileSizeBytes)}",
+                if (version.fileName == title) formatSize(version.fileSizeBytes)
+                else "${version.fileName} • ${formatSize(version.fileSizeBytes)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -717,7 +764,6 @@ private fun VersionCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // Android installs; web downloads because browsers can't install APKs directly.
                     Button(onClick = onInstall, enabled = !installing) {
                         if (installing) {
                             CircularProgressIndicator(
@@ -738,7 +784,7 @@ private fun VersionCard(
 }
 
 @Composable
-private fun EmptyVersions(modifier: Modifier = Modifier) {
+private fun EmptyVersions(isOwner: Boolean, modifier: Modifier = Modifier) {
     // Scrollable so the pull-to-refresh gesture registers even when there are no versions to show.
     Box(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -748,7 +794,7 @@ private fun EmptyVersions(modifier: Modifier = Modifier) {
             Text("No versions yet", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Tap \"Upload version\" to add one.",
+                if (isOwner) "Tap \"Upload version\" to add one." else "New uploads will appear here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

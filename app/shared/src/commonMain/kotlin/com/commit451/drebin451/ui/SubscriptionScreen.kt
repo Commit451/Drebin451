@@ -199,7 +199,7 @@ private fun StripePlanCard(
             Text("Pro", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "${formatSize(PlanLimits.PRO_STORAGE_BYTES)} storage for APK uploads, billed through Stripe.",
+                text = "${formatSize(PlanLimits.PRO_STORAGE_BYTES)} storage for file uploads, billed through Stripe.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

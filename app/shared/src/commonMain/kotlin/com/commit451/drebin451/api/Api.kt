@@ -1,10 +1,11 @@
 package com.commit451.drebin451.api
 
 import com.commit451.drebin451.auth.firebaseIdToken
-import com.commit451.drebin451.file.PickedApk
+import com.commit451.drebin451.file.BuildUpload
+import com.commit451.drebin451.file.PickedFile
 import com.commit451.drebin451.file.PlatformUploadResponse
-import com.commit451.drebin451.file.discardPickedApk
-import com.commit451.drebin451.file.uploadPickedApk
+import com.commit451.drebin451.file.iconHeaders
+import com.commit451.drebin451.file.uploadPickedFile
 import com.commit451.drebin451.model.ApiKey
 import com.commit451.drebin451.model.ApiKeyCreated
 import com.commit451.drebin451.model.App
@@ -14,6 +15,7 @@ import com.commit451.drebin451.model.BatchDeleteVersionsRequest
 import com.commit451.drebin451.model.BatchDeleteVersionsResponse
 import com.commit451.drebin451.model.BillingPrice
 import com.commit451.drebin451.model.BillingSession
+import com.commit451.drebin451.model.BuildFiles
 import com.commit451.drebin451.model.Config
 import com.commit451.drebin451.model.CreateApiKeyRequest
 import com.commit451.drebin451.model.PaginatedResponse
@@ -30,13 +32,18 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 
 private val errorJson = Json { ignoreUnknownKeys = true }
@@ -49,12 +56,30 @@ internal fun httpErrorMessage(status: HttpStatusCode, body: String): String {
         ?: fallback
 }
 
-internal fun appVersionFromUploadResponse(response: PlatformUploadResponse): AppVersion {
-    val status = HttpStatusCode.fromValue(response.statusCode)
-    if (!status.isSuccess()) {
-        throw HttpException(status, httpErrorMessage(status, response.body))
+internal fun appVersionFromUploadResponse(response: PlatformUploadResponse): AppVersion =
+    response.decodeUploadBody()
+
+private inline fun <reified T> PlatformUploadResponse.decodeUploadBody(): T {
+    val status = HttpStatusCode.fromValue(statusCode)
+    if (!status.isSuccess()) throw HttpException(status, httpErrorMessage(status, body))
+    return errorJson.decodeFromString<T>(body)
+}
+
+/** Platform transfers bypass Ktor's auth plugin. Refresh once, and only on a 401. */
+internal suspend fun <T> withTransferAuth(
+    status: (T) -> Int,
+    tokenProvider: suspend (Boolean) -> String? = ::firebaseIdToken,
+    send: suspend (String) -> T,
+): T {
+    suspend fun attempt(forceRefresh: Boolean): T {
+        currentCoroutineContext().ensureActive()
+        val token = tokenProvider(forceRefresh)
+            ?: throw HttpException(HttpStatusCode.Unauthorized, "Sign in to transfer files.")
+        currentCoroutineContext().ensureActive()
+        return send(token)
     }
-    return errorJson.decodeFromString<AppVersion>(response.body)
+    val first = attempt(false)
+    return if (status(first) == HttpStatusCode.Unauthorized.value) attempt(true) else first
 }
 
 /**
@@ -65,10 +90,10 @@ object Api {
     const val PAGE_SIZE = 10
 
     /**
-     * APK downloads can legitimately run for far longer than API calls on slow links, so they fail
+     * File downloads can legitimately run for far longer than API calls on slow links, so they fail
      * only after this much connection silence instead of the global request deadline.
      */
-    private const val APK_DOWNLOAD_SOCKET_TIMEOUT_MILLIS = 5L * 60L * 1000L
+    private const val DOWNLOAD_SOCKET_TIMEOUT_MILLIS = 5L * 60L * 1000L
 
     /**
      * Backend base URL. Defaults to the Android-emulator host loopback; point this at a
@@ -158,40 +183,37 @@ object Api {
     suspend fun appVersion(appId: String, versionId: String): AppVersion =
         client.get("$baseUrl/apps/$appId/versions/$versionId").bodyOrThrow()
 
-    /**
-     * Streams an APK from its platform file handle. The server reads its applicationId/version/label
-     * and either creates a new app or appends a version to the existing one.
-     */
-    suspend fun uploadApp(picked: PickedApk): AppVersion {
-        if (picked.sizeBytes == 0L || picked.sizeBytes > AppVersion.MAX_FILE_SIZE_BYTES) {
-            discardPickedApk(picked)
-            require(picked.sizeBytes != 0L) { "The APK file is empty." }
-            throw IllegalArgumentException("APK files may not exceed 1 GiB.")
+    /** Stream the provider URI / browser File directly; no multipart, buffering or ZIP expansion. */
+    internal suspend fun uploadApp(upload: BuildUpload, target: App? = null): AppVersion {
+        val response = postFile(upload.file, "$baseUrl/apps", AppVersion.MAX_FILE_SIZE_BYTES) {
+            upload.headers(target)
         }
+        val version = appVersionFromUploadResponse(response)
+        check(target == null || version.appId == target.id) { "The build belongs to a different project." }
+        return version
+    }
 
-        suspend fun upload(forceRefresh: Boolean): PlatformUploadResponse {
-            val token = try {
-                firebaseIdToken(forceRefresh)
-            } catch (t: Throwable) {
-                discardPickedApk(picked)
-                throw t
-            } ?: run {
-                discardPickedApk(picked)
-                throw HttpException(HttpStatusCode.Unauthorized, "Sign in before uploading an APK.")
-            }
-            return uploadPickedApk(
-                picked = picked,
-                uploadUrl = "$baseUrl/apps",
-                bearerToken = token,
-                retainOnUnauthorized = !forceRefresh,
-            )
+    internal suspend fun updateIcon(appId: String, file: PickedFile): App {
+        val response = postFile(file, "$baseUrl/apps/$appId/icon", BuildFiles.MAX_ICON_BYTES) {
+            file.iconHeaders()
         }
+        return response.decodeUploadBody()
+    }
 
-        var response = upload(forceRefresh = false)
-        if (response.statusCode == HttpStatusCode.Unauthorized.value) {
-            response = upload(forceRefresh = true)
+    internal suspend fun deleteIcon(appId: String): App =
+        client.delete("$baseUrl/apps/$appId/icon").bodyOrThrow()
+
+    private suspend fun postFile(
+        file: PickedFile,
+        url: String,
+        maxBytes: Long,
+        headers: () -> Map<String, String>,
+    ): PlatformUploadResponse = file.use {
+        // The same handle lives through both attempts, including validation and token refresh.
+        val metadata = headers()
+        withTransferAuth(status = { it.statusCode }) { token ->
+            uploadPickedFile(file, url, token, metadata, maxBytes)
         }
-        return appVersionFromUploadResponse(response)
     }
 
     /** Deletes an app and every version under it. */
@@ -199,7 +221,7 @@ object Api {
         client.delete("$baseUrl/apps/$id").throwIfError()
     }
 
-    /** Deletes a single uploaded version (APK). */
+    /** Deletes a single uploaded version. */
     suspend fun deleteVersion(appId: String, versionId: String) {
         client.delete("$baseUrl/apps/$appId/versions/$versionId").throwIfError()
     }
@@ -220,31 +242,34 @@ object Api {
         }.bodyOrThrow()
     }
 
-    /** Edits the note attached to a single uploaded APK version, returning the updated version. */
+    /** Edits the note attached to a single uploaded version, returning the updated version. */
     suspend fun updateVersionNote(appId: String, versionId: String, note: String): AppVersion =
         client.patch("$baseUrl/apps/$appId/versions/$versionId/note") {
             contentType(ContentType.Application.Json)
             setBody(VersionNote(note))
         }.bodyOrThrow()
 
-    /** Clears the note attached to a single uploaded APK version without deleting the APK. */
+    /** Clears the note attached to a single uploaded version without deleting the file. */
     suspend fun deleteVersionNote(appId: String, versionId: String) {
         client.delete("$baseUrl/apps/$appId/versions/$versionId/note").throwIfError()
     }
 
-    /**
-     * Downloads APK bytes through the authenticated API; this URL is not exposed as a share link.
-     * APK transfers outlive the global 120s request deadline on slow connections (and the server
-     * has to pull the whole blob from B2 before it starts responding), so this call opts out of
-     * the request timeout and only fails after [APK_DOWNLOAD_SOCKET_TIMEOUT_MILLIS] of silence.
-     */
-    suspend fun downloadVersion(appId: String, versionId: String): ByteArray =
-        client.get("$baseUrl/apps/$appId/versions/$versionId/download") {
-            timeout {
-                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
-                socketTimeoutMillis = APK_DOWNLOAD_SOCKET_TIMEOUT_MILLIS
-            }
-        }.bodyOrThrow()
+    internal fun versionDownloadUrl(version: AppVersion): String =
+        "$baseUrl/apps/${version.appId}/versions/${version.id}/download"
+
+    /** Keep the response streaming for the whole copy. A regular get() buffers the entire file. */
+    internal suspend fun <T> downloadVersion(
+        version: AppVersion,
+        consume: suspend (ByteReadChannel) -> T,
+    ): T = client.prepareGet(versionDownloadUrl(version)) {
+        timeout {
+            requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+            socketTimeoutMillis = DOWNLOAD_SOCKET_TIMEOUT_MILLIS
+        }
+    }.execute { response ->
+        response.throwIfError()
+        consume(response.bodyAsChannel())
+    }
 
     /** Safe before sign-in; never creates a Shared row. */
     suspend fun sharePreview(shareId: String): AppSharePreview =

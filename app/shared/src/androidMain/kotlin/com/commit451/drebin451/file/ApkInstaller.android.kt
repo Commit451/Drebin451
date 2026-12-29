@@ -1,9 +1,11 @@
 package com.commit451.drebin451.file
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +23,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.commit451.drebin451.api.Api
 import com.commit451.drebin451.model.AppVersion
+import com.commit451.drebin451.model.isApk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -28,10 +31,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
-import java.security.MessageDigest
-
-internal fun ByteArray.matchesSha256(expected: String): Boolean =
-    MessageDigest.getInstance("SHA-256").digest(this).toHexString() == expected
 
 @Serializable
 private data class InstallRequest(val version: AppVersion, val expectedSha256: String?)
@@ -46,6 +45,18 @@ actual fun rememberApkInstaller(): ApkInstaller {
     // requirement along with the requested version when the permission result arrives.
     var pendingPermission by rememberSerializable { mutableStateOf<InstallRequest?>(null) }
 
+    var pendingSave by rememberSerializable { mutableStateOf<AppVersion?>(null) }
+
+    val saveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(AppVersion.CONTENT_TYPE_BINARY),
+    ) { uri ->
+        val version = pendingSave
+        pendingSave = null
+        if (version != null && !version.isApk && uri != null) {
+            scope.saveBuild(context, version, uri) { installState = it }
+        }
+    }
+
     // Returning from the system "allow from this source" screen: install if the user granted it,
     // otherwise surface why nothing happened.
     val settingsLauncher = rememberLauncherForActivityResult(
@@ -53,7 +64,7 @@ actual fun rememberApkInstaller(): ApkInstaller {
     ) {
         val request = pendingPermission
         pendingPermission = null
-        if (request != null) {
+        if (request != null && request.version.isApk) {
             val version = request.version
             if (context.canInstallApks()) {
                 scope.startInstall(context, lifecycle, request) { installState = it }
@@ -70,18 +81,31 @@ actual fun rememberApkInstaller(): ApkInstaller {
     return remember(context, lifecycle, scope) {
         object : ApkInstaller {
             override val supported = true
-            override val actionLabel = "Install"
-            override val busyLabel = "Installing…"
+            override fun actionLabel(version: AppVersion) = if (version.isApk) "Install" else "Save as…"
+            override fun busyLabel(version: AppVersion) = if (version.isApk) "Installing…" else "Saving…"
             override val state: InstallState get() = installState
 
             override fun install(version: AppVersion, expectedSha256: String?) {
-                val request = InstallRequest(version, expectedSha256)
-                // Ignore taps while a download/handoff is already running.
-                if (installState.phase == InstallPhase.Downloading ||
+                if (pendingSave != null || pendingPermission != null ||
+                    installState.phase == InstallPhase.Downloading ||
                     installState.phase == InstallPhase.Installing
                 ) {
                     return
                 }
+                if (!version.isApk) {
+                    // Do not even query the install permission for a non-APK.
+                    if (expectedSha256 != null) return
+                    pendingSave = version
+                    installState = InstallState()
+                    try {
+                        saveLauncher.launch(version.downloadFileName())
+                    } catch (_: Exception) {
+                        pendingSave = null
+                        installState = InstallState(InstallPhase.Error, version.id, "Couldn't open Save as.")
+                    }
+                    return
+                }
+                val request = InstallRequest(version, expectedSha256)
                 if (context.canInstallApks()) {
                     scope.startInstall(context, lifecycle, request) { installState = it }
                 } else {
@@ -90,6 +114,40 @@ actual fun rememberApkInstaller(): ApkInstaller {
                     settingsLauncher.launch(unknownSourcesSettingsIntent(context))
                 }
             }
+        }
+    }
+}
+
+private fun CoroutineScope.saveBuild(
+    context: Context,
+    version: AppVersion,
+    uri: Uri,
+    onState: (InstallState) -> Unit,
+) {
+    onState(InstallState(InstallPhase.Downloading, version.id))
+    launch {
+        try {
+            withContext(Dispatchers.IO) {
+                require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+                try {
+                    Api.downloadVersion(version) { channel ->
+                        val output = checkNotNull(context.contentResolver.openOutputStream(uri))
+                        output.buffered().use { channel.copyBuildTo(it, version.fileSizeBytes) }
+                    }
+                } catch (failure: Throwable) {
+                    // CreateDocument returned a new destination. Don't leave a partial file behind.
+                    runCatching {
+                        if (DocumentsContract.isDocumentUri(context, uri)) {
+                            DocumentsContract.deleteDocument(context.contentResolver, uri)
+                        }
+                    }
+                    throw failure
+                }
+            }
+            onState(InstallState(InstallPhase.Saved, version.id, "Saved ${version.downloadFileName()}"))
+        } catch (_: Exception) {
+            ensureActive()
+            onState(InstallState(InstallPhase.Error, version.id, "Couldn't save the file. Try again."))
         }
     }
 }
@@ -106,13 +164,24 @@ private fun CoroutineScope.startInstall(
         val file = try {
             withContext(Dispatchers.IO) {
                 val dir = File(context.cacheDir, "apks").apply { mkdirs() }
-                val bytes = Api.downloadVersion(version.appId, version.id)
-                val digest = request.expectedSha256
-                if (digest != null && !bytes.matchesSha256(digest)) return@withContext null
-                // Keep verified bytes separate from manual downloads of the same version.
-                val out = File(dir, "${digest ?: version.id}.apk")
-                out.writeBytes(bytes)
-                out
+                val partial = File.createTempFile("build-", ".part", dir)
+                try {
+                    val digest = request.expectedSha256
+                    val verified = Api.downloadVersion(version) { channel ->
+                        partial.outputStream().buffered().use {
+                            channel.copyBuildTo(it, version.fileSizeBytes, digest)
+                        }
+                    }
+                    if (!verified) return@withContext null
+                    // Publish only completed APKs, with disjoint verified/manual cache names.
+                    val key = digest?.let { "verified-$it" }
+                        ?: "manual-${version.id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }}"
+                    val out = File(dir, "$key.apk")
+                    check(partial.renameTo(out))
+                    out
+                } finally {
+                    partial.delete()
+                }
             }
         } catch (t: Throwable) {
             ensureActive()

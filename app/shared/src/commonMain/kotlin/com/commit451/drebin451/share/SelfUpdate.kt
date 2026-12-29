@@ -2,6 +2,7 @@ package com.commit451.drebin451.share
 
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
+import com.commit451.drebin451.model.isApk
 import kotlinx.serialization.Serializable
 
 /** Created only for a private update notification, never by the public link parser. */
@@ -14,7 +15,7 @@ data class SelfUpdate(val version: String, val sha256: String) : DeepLinkTarget 
     ): AppVersion? {
         if (app.shareId != SHARE_ID || app.applicationId != PACKAGE_NAME) return null
         return versions.firstOrNull {
-            it.appId == app.id && it.applicationId == PACKAGE_NAME && it.id.isNotBlank() &&
+            it.isApk && it.appId == app.id && it.applicationId == PACKAGE_NAME && it.id.isNotBlank() &&
                     it.versionName == version && it.versionCode > installedCode
         }
     }

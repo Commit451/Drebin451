@@ -50,6 +50,11 @@ class VersionNoteTest {
     }
 
     @Test
+    fun `generic push uses the filename or label without an Android version code`() {
+        assertEquals("Game.dmg is available", newVersionPushBody("Game.dmg", 0, "", apk = false))
+    }
+
+    @Test
     fun `new version push body keeps existing message when note is blank`() {
         assertEquals(
             "Version 1.2.3 (42) is available",

@@ -1,8 +1,8 @@
 package com.commit451.drebin451.file
 
 /**
- * Snapshot of the (single) in-flight install. [versionId] identifies which version's button should
- * show progress; [message] carries a user-facing reason when [phase] is [InstallPhase.Error].
+ * Snapshot of the (single) in-flight transfer. [versionId] identifies which version's button should
+ * show progress; [message] carries a success or error message.
  */
 data class InstallState(
     val phase: InstallPhase = InstallPhase.Idle,

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.commit451.drebin451.api.Api
 import com.commit451.drebin451.file.InstallPhase
 import com.commit451.drebin451.file.rememberApkInstaller
+import com.commit451.drebin451.model.isApk
 import com.commit451.drebin451.navigation.AppShareRoute
 import com.commit451.drebin451.navigation.LocalAppNavigator
 import com.commit451.drebin451.navigation.ReleaseDetailRoute
@@ -51,7 +52,7 @@ internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
     var version by remember(route.version.id) { mutableStateOf(route.version) }
     val installer = rememberApkInstaller()
     val snackbarHostState = remember { SnackbarHostState() }
-    val appName = app.label.ifBlank { app.applicationId }
+    val appName = app.displayName
     val releaseTitle = releaseTitle(version)
 
     LaunchedEffect(route.app.id, route.version.id) {
@@ -62,7 +63,7 @@ internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
 
     LaunchedEffect(installer.state) {
         val install = installer.state
-        if (install.phase == InstallPhase.Error && install.message.isNotBlank()) {
+        if (install.message.isNotBlank()) {
             snackbarHostState.showSnackbar(install.message)
         }
     }
@@ -122,7 +123,7 @@ internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                app.applicationId,
+                                app.displayId,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -143,15 +144,16 @@ internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
                             value = formatDateTime(version.createdAt)
                         )
                         ReleaseMetadataRow(
-                            label = "APK",
+                            label = if (version.isApk) "APK" else "File",
                             value = version.fileName.ifBlank { "Unknown file" })
                         ReleaseMetadataRow(
                             label = "Size",
                             value = formatSize(version.fileSizeBytes)
                         )
                         ReleaseMetadataRow(
-                            label = "Package",
-                            value = version.applicationId.ifBlank { app.applicationId })
+                            label = if (version.isApk) "Package" else "Project ID",
+                            value = app.displayId,
+                        )
                     }
                 }
 
@@ -164,7 +166,7 @@ internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
                         onClick = { navigator.push(AppShareRoute(app)) },
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("Share app")
+                        Text("Share project")
                     }
                     if (installer.supported) {
                         val installing = installer.state.versionId == version.id &&
@@ -182,9 +184,9 @@ internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
                                     color = LocalContentColor.current,
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text(installer.busyLabel)
+                                Text(installer.busyLabel(version))
                             } else {
-                                Text(installer.actionLabel)
+                                Text(installer.actionLabel(version))
                             }
                         }
                     }

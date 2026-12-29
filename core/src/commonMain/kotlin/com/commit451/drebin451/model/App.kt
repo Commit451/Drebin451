@@ -2,15 +2,15 @@ package com.commit451.drebin451.model
 
 import kotlinx.serialization.Required
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
- * A distinct app in a user's personal "Play Store", identified by its Android
- * [applicationId] (package name). One [App] groups many [AppVersion]s — every uploaded
- * APK sharing that [applicationId] adds another version.
+ * One owner's project and its builds. [applicationId] is an Android package name or a
+ * namespaced project ID for other files. Share links are independent of filenames.
  *
  * Persisted in Firestore (collection `apps`, keyed by [id] = `"$ownerUserId:$applicationId"`)
- * and returned to clients from the `/v1/apps` endpoints. [label] and the `latest*` fields are
- * extracted from the APK; [versionCount] and [updatedAt] are maintained on each upload. All
+ * and returned to clients from the `/v1/apps` endpoints. Metadata comes from the Android
+ * manifest or the upload request. [versionCount] and [updatedAt] track the history. All
  * fields default so Firestore's `toObject(App::class.java)` can instantiate it.
  */
 @Serializable
@@ -24,9 +24,7 @@ data class App(
     val latestVersionCode: Long = 0,
     val versionCount: Int = 0,
     /**
-     * Public URL of the app's launcher icon, served by `GET /v1/apps/{id}/icon`. Extracted from
-     * the APK and stored once (on the first upload that yields a raster icon); blank when none was
-     * found. A unique query parameter prevents clients from reusing an icon cached for a deleted app.
+     * Public, cache-keyed URL for an owner-selected icon or an extracted launcher icon.
      */
     val imageUrl: String = "",
     /**
@@ -38,4 +36,8 @@ data class App(
     val shareId: String = "",
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
+    /** Private B2 key; older APK rows use a deterministic path instead. */
+    @Transient val iconStoragePath: String = "",
+    /** An explicit removal must not be undone by the next automatic APK icon extraction. */
+    @Transient val iconRemoved: Boolean = false,
 )

@@ -4,17 +4,17 @@
     <meta charset="UTF-8">
     <meta content="width=device-width, initial-scale=1.0" name="viewport">
     <base href="/">
-    <title>Drebin451 — Private Android App Distribution</title>
+    <title>Drebin451 — Share Apps, Games &amp; Projects</title>
     <meta name="description"
-          content="Ship private Android builds without a public store. Upload APKs, keep version history, share app links, and deliver updates to trusted testers.">
+          content="Share apps, games and projects with one link. Upload any single file or ZIP, keep version history and let testers download updates.">
     <meta name="theme-color" content="#0D1517">
     <link href="https://drebin451.com/" rel="canonical">
 
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Drebin451">
-    <meta property="og:title" content="Drebin451 — Private Android App Distribution">
+    <meta property="og:title" content="Drebin451 — Share Apps, Games &amp; Projects">
     <meta property="og:description"
-          content="Ship private Android builds without a public store. Upload APKs, keep version history, share app links, and deliver updates to trusted testers.">
+          content="Share apps, games and projects with one link. Upload any single file or ZIP, keep version history and let testers download updates.">
     <meta property="og:url" content="https://drebin451.com/">
     <meta property="og:image" content="https://drebin451.com/og-image.png">
     <meta property="og:image:secure_url" content="https://drebin451.com/og-image.png">
@@ -22,15 +22,15 @@
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt"
-          content="Drebin451 — ship private Android builds without a public store.">
+          content="Drebin451 — share apps, games and projects with one link.">
 
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Drebin451 — Private Android App Distribution">
+    <meta name="twitter:title" content="Drebin451 — Share Apps, Games &amp; Projects">
     <meta name="twitter:description"
-          content="Ship private Android builds without a public store. Upload APKs, keep version history, share app links, and deliver updates to trusted testers.">
+          content="Share apps, games and projects with one link. Upload any single file or ZIP, keep version history and let testers download updates.">
     <meta name="twitter:image" content="https://drebin451.com/og-image.png">
     <meta name="twitter:image:alt"
-          content="Drebin451 — ship private Android builds without a public store.">
+          content="Drebin451 — share apps, games and projects with one link.">
 
     <link href="/styles.css" rel="stylesheet" type="text/css">
 
@@ -170,10 +170,10 @@
                 const shared = window.location.pathname.startsWith('/app/');
                 const back = el.screen.querySelector('.auth-back');
                 back.href = shared ? window.location.pathname : '/';
-                back.setAttribute('aria-label', shared ? 'Back to the shared app' : 'Back to the Drebin451 home page');
+                back.setAttribute('aria-label', shared ? 'Back to the shared project' : 'Back to the Drebin451 home page');
                 el.copy.textContent = shared
-                    ? 'Continue to the app shared with you.'
-                    : 'Upload and share Android releases from your own private app shelf.';
+                    ? 'Continue to the project shared with you.'
+                    : 'Upload and share your apps, games and projects.';
                 el.password.autocomplete = registerMode ? 'new-password' : 'current-password';
                 el.submit.textContent = registerMode ? 'Create Account' : 'Sign In';
                 el.forgot.hidden = registerMode;
@@ -253,109 +253,97 @@
             };
         })();
 
-        // Keeps the browser File object behind a short-lived token. Kotlin receives only metadata;
-        // the upload bridge below gives the original File directly to fetch/FormData, so even a 1 GiB
-        // APK is never converted to base64 or copied into Wasm memory.
-        window.drebinPickedApks = window.drebinPickedApks || Object.create(null);
-        window.drebinApkUploadControllers = window.drebinApkUploadControllers || Object.create(null);
-        window.drebinPickApk = function () {
-            return new Promise(function (resolve) {
-                var input = document.createElement('input');
-                input.type = 'file';
-                input.accept = '.apk,application/vnd.android.package-archive';
-                input.style.display = 'none';
+        // Only small metadata and status values cross the Wasm boundary. The original File is
+        // retained until Kotlin releases it after dismissal, cancellation or the final auth attempt.
+        (function () {
+            const files = new Map();
+            const pending = new Map();
+            let sequence = 0;
+            window.drebinFileToken = () => String(++sequence);
 
-                var settled = false;
-                function finish(value) {
-                    if (settled) return;
-                    settled = true;
-                    if (input.parentNode) input.parentNode.removeChild(input);
-                    resolve(value);
-                }
+            window.drebinReleaseFile = function (id) {
+                const controller = pending.get(id);
+                if (controller) controller.abort();
+                pending.delete(id);
+                files.delete(id);
+            };
 
-                input.addEventListener('cancel', function () { finish(''); });
-                input.addEventListener('change', function () {
-                    var file = input.files && input.files[0];
-                    if (!file) { finish(''); return; }
-                    var token = window.crypto && typeof window.crypto.randomUUID === 'function'
-                        ? window.crypto.randomUUID()
-                        : String(Date.now()) + '-' + Math.random().toString(36).slice(2);
-                    window.drebinPickedApks[token] = file;
-                    finish(JSON.stringify({ token: token, name: file.name, size: file.size }));
+            window.drebinPickFile = function (id, iconsOnly) {
+                return new Promise(function (resolve) {
+                    const input = document.createElement('input');
+                    input.type = 'file';
+                    input.multiple = false;
+                    if (iconsOnly) input.accept = 'image/png,image/jpeg';
+                    input.hidden = true;
+                    const controller = new AbortController();
+                    pending.set(id, controller);
+                    function finish(file) {
+                        if (!pending.delete(id)) return;
+                        input.remove();
+                        if (file) files.set(id, file);
+                        resolve(file ? JSON.stringify({ name: file.name, size: file.size }) : '');
+                    }
+                    controller.signal.addEventListener('abort', () => finish(null), { once: true });
+                    input.oncancel = () => finish(null);
+                    input.onchange = () => finish(input.files && input.files[0]);
+                    document.body.appendChild(input);
+                    input.click();
                 });
+            };
 
-                // Some browsers only fire 'click' reliably when the input is in the DOM.
-                document.body.appendChild(input);
-                input.click();
-            });
-        };
-
-        window.drebinDiscardPickedApk = function (sourceId) {
-            var key = String(sourceId);
-            var controller = window.drebinApkUploadControllers[key];
-            if (controller) controller.abort();
-            delete window.drebinApkUploadControllers[key];
-            delete window.drebinPickedApks[key];
-        };
-
-        window.drebinUploadPickedApk = async function (sourceId, uploadUrl, bearerToken, retainOnUnauthorized) {
-            var key = String(sourceId);
-            var file = window.drebinPickedApks[key];
-            if (!file) throw new Error('The selected APK is no longer available. Please select it again.');
-
-            var controller = new AbortController();
-            window.drebinApkUploadControllers[key] = controller;
-            try {
-                var fileNameBytes = new TextEncoder().encode(file.name || 'app.apk');
-                var fileNameBinary = '';
-                for (var i = 0; i < fileNameBytes.length; i += 1) {
-                    fileNameBinary += String.fromCharCode(fileNameBytes[i]);
+            window.drebinUploadPickedFile = async function (id, url, token, headersJson) {
+                const file = files.get(id);
+                if (!file) throw new Error('Please select the file again.');
+                const controller = new AbortController();
+                pending.set(id, controller);
+                try {
+                    const headers = JSON.parse(headersJson);
+                    headers.Authorization = 'Bearer ' + token;
+                    const response = await fetch(url, {
+                        method: 'POST', headers, body: file, redirect: 'error', signal: controller.signal
+                    });
+                    return JSON.stringify({ statusCode: response.status, body: await response.text() });
+                } finally {
+                    pending.delete(id);
                 }
-                var response = await fetch(String(uploadUrl), {
-                    method: 'POST',
-                    headers: {
-                        'Authorization': 'Bearer ' + String(bearerToken),
-                        'Content-Type': 'application/vnd.android.package-archive',
-                        'X-Apk-File-Name-Base64': btoa(fileNameBinary)
-                    },
-                    body: file,
-                    signal: controller.signal
-                });
-                var body = await response.text();
-                // Preserve the File only for the first 401 so Firebase can refresh and retry once.
-                if (response.status !== 401 || !retainOnUnauthorized) {
-                    delete window.drebinPickedApks[key];
-                }
-                return JSON.stringify({ statusCode: response.status, body: body });
-            } finally {
-                if (window.drebinApkUploadControllers[key] === controller) {
-                    delete window.drebinApkUploadControllers[key];
-                }
-            }
-        };
+            };
 
-        // Starts a browser download for APK bytes that the Kotlin app already fetched through the
-        // authenticated API.
-        window.drebinDownloadApk = function (fileName, contentType, base64) {
-            var binary = atob(String(base64 || ''));
-            var bytes = new Uint8Array(binary.length);
-            for (var i = 0; i < binary.length; i += 1) {
-                bytes[i] = binary.charCodeAt(i);
-            }
-
-            var blob = new Blob([bytes], {
-                type: contentType || 'application/vnd.android.package-archive'
-            });
-            var url = URL.createObjectURL(blob);
-            var anchor = document.createElement('a');
-            anchor.href = url;
-            anchor.download = fileName || 'app.apk';
-            anchor.style.display = 'none';
-            document.body.appendChild(anchor);
-            anchor.click();
-            document.body.removeChild(anchor);
-            window.setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-        };
+            window.drebinDownloadFile = async function (id, url, token, name, size) {
+                const controller = new AbortController();
+                pending.set(id, controller);
+                try {
+                    const response = await fetch(url, {
+                        headers: { Authorization: 'Bearer ' + token },
+                        cache: 'no-store', redirect: 'error', signal: controller.signal
+                    });
+                    if (!response.ok) {
+                        controller.abort();
+                        return String(response.status);
+                    }
+                    const blob = await response.blob();
+                    if (controller.signal.aborted || !blob.size || (size > 0 && blob.size !== size)) {
+                        throw new Error('Incomplete download.');
+                    }
+                    // Never render user-provided content as a document on the app origin.
+                    const href = URL.createObjectURL(blob.slice(0, blob.size, 'application/octet-stream'));
+                    const anchor = document.createElement('a');
+                    try {
+                        anchor.href = href;
+                        anchor.download = name;
+                        anchor.hidden = true;
+                        document.body.appendChild(anchor);
+                        anchor.click();
+                    } finally {
+                        anchor.remove();
+                        // Revoking immediately can race the browser starting the download.
+                        window.setTimeout(() => URL.revokeObjectURL(href), 60000);
+                    }
+                    return String(response.status);
+                } finally {
+                    pending.delete(id);
+                }
+            };
+        })();
     </script>
 </head>
 <body>
@@ -376,7 +364,7 @@
             </div>
         </div>
         <p class="auth-copy" id="drebin-auth-copy">
-            Upload and share Android releases from your own private app shelf.
+            Upload and share your apps, games and projects.
         </p>
 
         <form autocomplete="on" class="auth-form" id="drebin-auth-form">

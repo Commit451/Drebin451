@@ -9,7 +9,8 @@ The CI test jobs run Android host and JVM unit tests without production credenti
 ```
 
 Unit tests don't require a browser, a web distribution or release packages. The PR workflow
-also runs the credential-preparation unit tests with synthetic values. The heavier server
+also compiles the Wasm client against the example Firebase configuration and runs the
+credential-preparation unit tests with synthetic values. The heavier server
 packaging check is available separately via `scripts/check-server-secret-packaging.sh`.
 
 Firebase-backed sign-in, production Android signing, deployment, and release publishing require
@@ -106,6 +107,44 @@ cp app/shared/firebase-web-config.example.properties \
 
 Firebase web identifiers are public in the deployed browser bundle, but production values are kept
 out of the source repository so forks can use their own Firebase project.
+
+### Local build integration test
+
+The normal test suite needs no services. For the opt-in publication test, use an isolated Firestore
+emulator and a disposable **local** S3-compatible server (e.g. Moto) with versioning enabled. No
+Firebase service account, real storage keys, push notifications or production project are used.
+In separate terminals, start:
+
+```sh
+gcloud emulators firestore start --host-port=127.0.0.1:18783 --project=demo-drebin451
+moto_server -H 127.0.0.1 -p 18784
+```
+
+Then from this repository:
+
+```sh
+bucket=http://127.0.0.1:18784/demo-drebin-builds
+curl -fsS -X PUT "$bucket"
+curl -fsS -X PUT -H 'Content-Type: application/xml' \
+  --data-binary '<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>' \
+  "$bucket?versioning"
+RUN_LOCAL_BUILD_TESTS=true FIRESTORE_EMULATOR_HOST=127.0.0.1:18783 \
+  B2_ENDPOINT=http://127.0.0.1:18784 B2_BUCKET=demo-drebin-builds B2_REGION=us-east-1 \
+  B2_KEY_ID=testing B2_APPLICATION_KEY=testing \
+  ./gradlew :server:test --rerun --tests '*LocalBuildIntegrationTest'
+curl -fsS "$bucket?versions" # No remaining builds, icons or delete markers on a fresh test bucket.
+```
+
+Optionally export `DREBIN_ACTION_ENTRY` pointing to a trusted local `drebin451-release/dist/index.js`
+(Node 24) and/or `DREBIN_TEST_APK` pointing to the built Drebin451 debug APK. The same test then
+exercises the compiled HTTP/2 action and/or real Android manifest parsing and download. The test
+creates isolated users and requires loopback addresses; discard both emulator instances afterwards.
+
+Existing Firestore apps and APKs need no backfill. New upload keys use `builds/`; older `apks/` and
+fixed icon keys remain readable. Storage reconciliation covers all three prefixes and skips deletion
+of objects less than an hour old, since uploads are staged before metadata commit. Ensure storage
+permissions allow reading, listing, writing and deleting object versions. Deploy the API before using
+the new client or publishing a new release-action tag.
 
 ### Local server
 

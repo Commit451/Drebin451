@@ -6,15 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import com.commit451.drebin451.api.Api
 import com.commit451.drebin451.model.AppVersion
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlin.io.encoding.Base64
 
-/**
- * Web APK action: browsers cannot install Android APKs, so expose the same version action as an
- * authenticated file download instead.
- */
+/** Browser builds always download the file, including APKs. */
 @Composable
 actual fun rememberApkInstaller(): ApkInstaller {
     val scope = rememberCoroutineScope()
@@ -23,8 +19,8 @@ actual fun rememberApkInstaller(): ApkInstaller {
     return remember(scope) {
         object : ApkInstaller {
             override val supported = true
-            override val actionLabel = "Download"
-            override val busyLabel = "Downloading…"
+            override fun actionLabel(version: AppVersion) = "Download"
+            override fun busyLabel(version: AppVersion) = "Downloading…"
             override val state: InstallState get() = downloadState
 
             override fun install(version: AppVersion, expectedSha256: String?) {
@@ -37,14 +33,10 @@ actual fun rememberApkInstaller(): ApkInstaller {
                 downloadState = InstallState(InstallPhase.Downloading, version.id)
                 scope.launch {
                     try {
-                        val bytes = Api.downloadVersion(version.appId, version.id)
-                        downloadApkRaw(
-                            fileName = version.downloadFileName(),
-                            contentType = version.contentType.ifBlank { AppVersion.CONTENT_TYPE_APK },
-                            base64 = Base64.Default.encode(bytes),
-                        )
+                        downloadFile(version)
                         downloadState = InstallState()
-                    } catch (t: Throwable) {
+                    } catch (_: Throwable) {
+                        ensureActive()
                         downloadState = InstallState(
                             InstallPhase.Error,
                             version.id,
@@ -55,10 +47,4 @@ actual fun rememberApkInstaller(): ApkInstaller {
             }
         }
     }
-}
-
-private fun AppVersion.downloadFileName(): String {
-    if (fileName.isNotBlank()) return fileName
-    val baseName = applicationId.ifBlank { id.ifBlank { "app" } }
-    return if (baseName.endsWith(".apk", ignoreCase = true)) baseName else "$baseName.apk"
 }

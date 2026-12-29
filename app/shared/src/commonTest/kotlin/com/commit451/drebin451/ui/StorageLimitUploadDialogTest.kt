@@ -16,7 +16,7 @@ class StorageLimitUploadDialogTest {
         )
 
         assertEquals(
-            "Your APK couldn't be uploaded because your account is out of storage. Upgrade your plan to add more space, then try uploading again.",
+            "Your file couldn't be uploaded because your account is out of storage. Upgrade your plan to add more space, then try uploading again.",
             uploadStorageLimitDialogMessage(error),
         )
     }
@@ -29,7 +29,7 @@ class StorageLimitUploadDialogTest {
         )
 
         assertEquals(
-            "Your APK couldn't be uploaded because your account is out of storage. Upgrade your plan to add more space, then try uploading again.",
+            "Your file couldn't be uploaded because your account is out of storage. Upgrade your plan to add more space, then try uploading again.",
             uploadStorageLimitDialogMessage(error),
         )
     }

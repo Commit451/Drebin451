@@ -15,7 +15,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Builds the configured Ktor [HttpClient]. Only the engine is platform-specific — CIO on Android,
  * the browser fetch engine ([io.ktor.client.engine.js.Js]) on web — while [configureClient] adds
- * the shared JSON content negotiation, generous timeouts (APK uploads can be slow), and Firebase
+ * the shared JSON content negotiation, generous timeouts (file transfers can be slow), and Firebase
  * bearer-token auth.
  */
 expect fun createHttpClient(): HttpClient

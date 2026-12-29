@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
@@ -54,7 +55,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.commit451.drebin451.auth.UserManager
-import com.commit451.drebin451.file.rememberApkPicker
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.navigation.AppDetailRoute
 import com.commit451.drebin451.navigation.AppShareRoute
@@ -74,7 +74,11 @@ fun HomeScreen() {
     val state by vm.state.collectAsStateWithLifecycle()
     val user by UserManager.user.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val launchPicker = rememberApkPicker { picked -> picked?.let { vm.upload(it) } }
+    val launchPicker = rememberBuildPicker(
+        knownProjects = state.apps,
+        onError = vm::notify,
+        onUpload = vm::upload,
+    )
     val preferences = rememberHomePreferences() ?: return
     val selectedTab = preferences.selectedTab
 
@@ -172,9 +176,9 @@ fun HomeScreen() {
         floatingActionButton = {
             if (selectedTab == HomeTab.Yours) {
                 ExtendedFloatingActionButton(
-                    onClick = { if (!state.uploading) launchPicker() },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text(if (state.uploading) "Uploading…" else "Upload APK") },
+                    onClick = { if (state.uploading) vm.cancelUpload() else launchPicker() },
+                    icon = { Icon(if (state.uploading) Icons.Filled.Close else Icons.Filled.Add, null) },
+                    text = { Text(if (state.uploading) "Cancel upload" else "Upload file") },
                     shape = DrebinFabShape,
                     containerColor = DrebinFabContainerColor(),
                     contentColor = DrebinFabContentColor(),
@@ -278,16 +282,16 @@ fun HomeScreen() {
     }
 
     sharedAppPendingDelete?.let { app ->
-        val name = app.label.ifBlank { app.applicationId }
+        val name = app.displayName
         DrebinAlertDialog(
             onDismissRequest = { sharedAppPendingDelete = null },
-            title = { Text("Delete shared app?") },
-            text = { Text("\"$name\" will be removed from your Shared tab. The owner's app is untouched.") },
+            title = { Text("Remove shared project?") },
+            text = { Text("\"$name\" will be removed from your Shared tab. The owner's files won't change.") },
             confirmButton = {
                 TextButton(onClick = {
                     sharedAppPendingDelete = null
                     vm.deleteSharedApp(app)
-                }) { Text("Delete") }
+                }) { Text("Remove") }
             },
             dismissButton = {
                 TextButton(onClick = { sharedAppPendingDelete = null }) { Text("Cancel") }
@@ -307,7 +311,7 @@ fun HomeScreen() {
     }
 
     state.notificationPromptApp?.let { app ->
-        val name = app.label.ifBlank { app.applicationId }
+        val name = app.displayName
         DrebinAlertDialog(
             onDismissRequest = { vm.notificationPromptHandled() },
             title = { Text("Enable notifications?") },
@@ -346,12 +350,8 @@ private fun AppCard(
     onDeleteShared: (() -> Unit)?,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val versionLabel = when {
-        app.latestVersionName.isNotBlank() -> "v${app.latestVersionName} (${app.latestVersionCode})"
-        app.latestVersionCode > 0 -> "Build ${app.latestVersionCode}"
-        else -> "No versions"
-    }
-    val countLabel = "${app.versionCount} version" + if (app.versionCount == 1) "" else "s"
+    val versionLabel = app.latestBuildLabel()
+    val countLabel = versionCountLabel(app.versionCount)
 
     DrebinGradientCard(
         modifier = Modifier.fillMaxWidth(),
@@ -373,7 +373,7 @@ private fun AppCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        app.label.ifBlank { app.applicationId },
+                        app.displayName,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
@@ -381,7 +381,7 @@ private fun AppCard(
                     )
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
-                            Icon(Icons.Default.MoreHoriz, contentDescription = "App options")
+                            Icon(Icons.Default.MoreHoriz, contentDescription = "Project options")
                         }
                         DropdownMenu(
                             expanded = menuExpanded,
@@ -396,7 +396,7 @@ private fun AppCard(
                             )
                             onDeleteShared?.let { delete ->
                                 DropdownMenuItem(
-                                    text = { Text(if (deletingShared) "Deleting…" else "Delete") },
+                                    text = { Text(if (deletingShared) "Removing…" else "Remove") },
                                     enabled = !deletingShared,
                                     onClick = {
                                         menuExpanded = false
@@ -409,7 +409,7 @@ private fun AppCard(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    app.applicationId,
+                    app.displayId,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -427,8 +427,10 @@ private fun AppCard(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "$versionLabel • $countLabel",
+                    if (app.versionCount == 0) "No versions" else "$versionLabel • $countLabel",
                     style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -451,17 +453,17 @@ private fun EmptyState(tab: HomeTab, modifier: Modifier = Modifier) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             when (tab) {
                 HomeTab.Yours -> {
-                    Text("No apps yet", style = MaterialTheme.typography.titleMedium)
+                    Text("No projects yet", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Tap \"Upload APK\" to add your first one.",
+                        "Upload a single file or ZIP to get started.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
                 HomeTab.Shared -> {
-                    Text("No shared apps yet", style = MaterialTheme.typography.titleMedium)
+                    Text("No shared projects yet", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Open a Drebin share link to add one here.",

@@ -83,7 +83,7 @@ internal fun DeleteBuildsSheet(
                 val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 val allCount = buildCount(builds.all.size)
                 ListItem(
-                    supportingContent = { Text("Remove $allCount and keep the app.") },
+                    supportingContent = { Text("Remove $allCount and keep the project.") },
                     colors = colors,
                     onClick = {
                         onSelect(
@@ -91,16 +91,17 @@ internal fun DeleteBuildsSheet(
                                 versions = builds.all,
                                 title = "Delete all builds?",
                                 description = "This permanently deletes $allCount from \"$appName\". " +
-                                    "The app itself will stay.",
+                                    "The project itself will stay.",
                             )
                         )
                     },
                 ) { Text("Delete all") }
                 val hasOtherBuilds = builds.allButLatest.isNotEmpty()
+                val keep = releaseTitle(latest)
                 ListItem(
                     enabled = hasOtherBuilds,
                     supportingContent = {
-                        Text(if (hasOtherBuilds) "Keep ${releaseTitle(latest)}." else "There's only one build.")
+                        Text(if (hasOtherBuilds) "Keep $keep." else "There's only one build.")
                     },
                     colors = colors,
                     onClick = {
@@ -110,7 +111,7 @@ internal fun DeleteBuildsSheet(
                                 versions = builds.allButLatest,
                                 title = "Delete all but the latest build?",
                                 description = "This permanently deletes $count from \"$appName\". " +
-                                    "Only ${releaseTitle(latest)}, uploaded ${formatDateTime(latest.createdAt)}, " +
+                                    "Only $keep, uploaded ${formatDateTime(latest.createdAt)}, " +
                                     "will remain.",
                             )
                         )

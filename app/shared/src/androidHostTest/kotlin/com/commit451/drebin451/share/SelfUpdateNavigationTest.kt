@@ -80,6 +80,7 @@ class SelfUpdateNavigationTest {
             tagged.copy(id = "same", versionCode = 10),
             tagged.copy(id = "different", applicationId = "example"),
             tagged.copy(id = "other-app", appId = "another"),
+            tagged.copy(id = "binary", contentType = AppVersion.CONTENT_TYPE_BINARY),
         )
         assertNull(update.selectBuild(app, other, installedCode = 10))
         assertEquals(tagged, update.selectBuild(app, other + tagged, installedCode = 10))

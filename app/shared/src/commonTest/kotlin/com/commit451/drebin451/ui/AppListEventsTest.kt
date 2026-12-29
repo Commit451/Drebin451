@@ -52,6 +52,19 @@ class AppListEventsTest {
     }
 
     @Test
+    fun iconChangeAndRemovalUpdateTheCachedRowBeforeRefresh() = runTest {
+        observeHome()
+        val changed = owned.copy(imageUrl = "icon?rev=2")
+        AppListEvents.notifyIconChanged(changed)
+        yield()
+        AppListEvents.notifyIconChanged(owned)
+        yield()
+
+        assertEquals(listOf(original.copy(apps = listOf(changed)), original), refreshes)
+        assertEquals(original, home.value)
+    }
+
+    @Test
     fun versionChanges_refreshWithoutReplacingTheCachedPages() = runTest {
         observeHome()
         AppListEvents.notifyChanged()

@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -17,12 +17,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 
-/**
- * An app's launcher icon, loaded from [imageUrl] with Coil and clipped to a rounded square.
- * Loaded icons keep their transparency. Only the fallback Android glyph gets a surface-tinted
- * tile when no icon URL is set (older uploads, or APKs with only an adaptive/vector icon the
- * server couldn't rasterize).
- */
+/** Owner-selected or extracted icon. Use a neutral tile for projects without an image. */
 @Composable
 fun AppIcon(
     imageUrl: String,
@@ -40,7 +35,7 @@ fun AppIcon(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Filled.Android,
+                imageVector = Icons.Filled.Folder,
                 contentDescription = contentDescription,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(size / 2),

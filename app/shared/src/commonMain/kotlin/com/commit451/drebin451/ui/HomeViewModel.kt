@@ -4,13 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commit451.drebin451.api.Api
 import com.commit451.drebin451.auth.UserManager
-import com.commit451.drebin451.file.PickedApk
+import com.commit451.drebin451.file.BuildUpload
 import com.commit451.drebin451.follow.followApp
 import com.commit451.drebin451.follow.isFollowing
 import com.commit451.drebin451.follow.isPushSupported
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.PaginatedResponse
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,7 +97,7 @@ class HomeViewModel : ViewModel() {
                 _state.update {
                     it.copy(
                         loading = false,
-                        message = t.message ?: "Failed to load apps"
+                        message = t.message ?: "Failed to load projects"
                     )
                 }
             }
@@ -213,7 +216,7 @@ class HomeViewModel : ViewModel() {
                 _state.update {
                     it.copy(
                         loadingMore = false,
-                        message = t.message ?: "Failed to load more apps"
+                        message = t.message ?: "Failed to load more projects"
                     )
                 }
             }
@@ -240,22 +243,32 @@ class HomeViewModel : ViewModel() {
             )
         }
 
-    fun upload(picked: PickedApk) {
-        viewModelScope.launch {
+    private var uploadJob: Job? = null
+
+    fun cancelUpload() {
+        uploadJob?.cancel()
+    }
+
+    internal fun upload(upload: BuildUpload) {
+        if (_state.value.uploading) {
+            upload.file.close()
+            return
+        }
+        // Take ownership synchronously, including if this scope is cancelled before the next frame.
+        uploadJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             _state.update { it.copy(uploading = true, storageLimitUploadDialogMessage = null) }
             try {
-                val version = Api.uploadApp(picked)
-                val label = version.versionName.ifBlank { picked.fileName }
-                val promptApp = notificationPromptAppFor(version)
-                _state.update {
-                    it.copy(
-                        uploading = false,
-                        message = "Uploaded $label",
-                        notificationPromptApp = promptApp ?: it.notificationPromptApp,
-                    )
-                }
+                val version = Api.uploadApp(upload)
+                val label = version.versionName.ifBlank { upload.file.fileName }
+                _state.update { it.copy(uploading = false, message = "Uploaded $label") }
                 load()
                 checkStorageStatus()
+                notificationPromptAppFor(version)?.let { app ->
+                    _state.update { it.copy(notificationPromptApp = app) }
+                }
+            } catch (cancelled: CancellationException) {
+                _state.update { it.copy(uploading = false, message = "Upload cancelled") }
+                throw cancelled
             } catch (t: Throwable) {
                 val storageLimitMessage = uploadStorageLimitDialogMessage(t)
                 if (storageLimitMessage != null) {
@@ -322,19 +335,19 @@ class HomeViewModel : ViewModel() {
             _state.update { it.copy(deletingSharedAppIds = it.deletingSharedAppIds + app.id) }
             try {
                 Api.deleteSharedApp(app.id)
-                val name = app.label.ifBlank { app.applicationId }
+                val name = app.displayName
                 _state.update { state ->
                     state.copy(
                         sharedApps = state.sharedApps.filterNot { it.id == app.id },
                         deletingSharedAppIds = state.deletingSharedAppIds - app.id,
-                        message = "Deleted $name from Shared",
+                        message = "Removed $name from Shared",
                     )
                 }
             } catch (t: Throwable) {
                 _state.update {
                     it.copy(
                         deletingSharedAppIds = it.deletingSharedAppIds - app.id,
-                        message = t.message ?: "Couldn't delete shared app",
+                        message = t.message ?: "Couldn't remove shared project",
                     )
                 }
             }

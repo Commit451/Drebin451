@@ -3,7 +3,9 @@ package com.commit451.drebin451.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commit451.drebin451.api.Api
-import com.commit451.drebin451.file.PickedApk
+import com.commit451.drebin451.auth.UserManager
+import com.commit451.drebin451.file.BuildUpload
+import com.commit451.drebin451.file.PickedFile
 import com.commit451.drebin451.follow.followApp
 import com.commit451.drebin451.follow.isFollowing
 import com.commit451.drebin451.follow.unfollowApp
@@ -11,8 +13,11 @@ import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.BatchDeleteVersionsRequest
 import com.commit451.drebin451.model.PaginatedResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +61,7 @@ internal suspend fun fetchBuildDeletionOptions(
 
 class AppDetailViewModel(initialApp: App) : ViewModel() {
     private val appId = initialApp.id
+    private var iconRevision = 0L
     private val completedDeletedVersionIds = MutableStateFlow<Set<String>>(emptySet())
     private val _state = MutableStateFlow(
         AppDetailState(
@@ -92,12 +98,13 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
     }
 
     private suspend fun refreshAfterCompletedDeletion() {
+        val revision = iconRevision
         val refreshedApp = runCatching { Api.app(appId) }.getOrNull()
         val refreshedVersions = runCatching { Api.appVersions(appId) }.getOrNull()
         if (refreshedApp == null && refreshedVersions == null) return
         _state.update { state ->
             state.copy(
-                app = refreshedApp ?: state.app,
+                app = refreshedApp?.takeIf { revision == iconRevision } ?: state.app,
                 versions = refreshedVersions?.items
                     ?.filterNot { it.id in completedDeletedVersionIds.value }
                     ?: state.versions,
@@ -114,8 +121,9 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
     fun refreshApp() {
         viewModelScope.launch {
             try {
+                val revision = iconRevision
                 val app = Api.app(appId)
-                _state.update { it.copy(app = app) }
+                if (revision == iconRevision) _state.update { it.copy(app = app) }
             } catch (_: Throwable) {
                 // Keep the route-provided app cached. Version loading/deletion surfaces actionable
                 // errors; this refresh is best-effort so returning from Share picks up a new URL.
@@ -154,6 +162,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
      * CI/API upload is in flight — pull to see the new version land.
      */
     fun refresh() {
+        refreshApp()
         viewModelScope.launch {
             _state.update { it.copy(refreshing = true, loadingMore = false, nextPageToken = null) }
             try {
@@ -209,15 +218,64 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
         }
     }
 
-    fun upload(picked: PickedApk) {
-        viewModelScope.launch {
+    /** Null means an explicit removal, never a cancelled file picker. */
+    internal fun updateIcon(file: PickedFile?) {
+        val current = _state.value
+        if (!current.app.isOwnedBy(UserManager.current()?.uid) || current.updatingIcon || current.uploading) {
+            file?.close()
+            return
+        }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            _state.update { it.copy(updatingIcon = true) }
+            try {
+                val updated = if (file == null) Api.deleteIcon(appId) else Api.updateIcon(appId, file)
+                check(updated.id == appId) { "Unexpected project returned." }
+                // Ignore stale refreshes started on return from the system image picker.
+                iconRevision++
+                _state.update {
+                    it.copy(
+                        app = updated,
+                        updatingIcon = false,
+                        message = if (file == null) "Icon removed" else "Icon updated",
+                    )
+                }
+                AppListEvents.notifyIconChanged(updated)
+            } catch (cancelled: CancellationException) {
+                _state.update { it.copy(updatingIcon = false) }
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(updatingIcon = false, message = t.message ?: "Couldn't update the icon.")
+                }
+            }
+        }
+    }
+
+    private var uploadJob: Job? = null
+
+    fun cancelUpload() {
+        uploadJob?.cancel()
+    }
+
+    internal fun upload(upload: BuildUpload) {
+        val current = _state.value
+        if (!current.app.isOwnedBy(UserManager.current()?.uid) || current.uploading || current.updatingIcon) {
+            upload.file.close()
+            return
+        }
+        // Take ownership synchronously, including if this scope is cancelled before the next frame.
+        uploadJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             _state.update { it.copy(uploading = true, storageLimitUploadDialogMessage = null) }
             try {
-                val version = Api.uploadApp(picked)
+                val version = Api.uploadApp(upload, target = current.app)
                 AppListEvents.notifyChanged()
-                val label = version.versionName.ifBlank { picked.fileName }
+                val label = version.versionName.ifBlank { upload.file.fileName }
                 _state.update { it.copy(uploading = false, message = "Uploaded $label") }
+                refreshApp()
                 load()
+            } catch (cancelled: CancellationException) {
+                _state.update { it.copy(uploading = false, message = "Upload cancelled") }
+                throw cancelled
             } catch (t: Throwable) {
                 val storageLimitMessage = uploadStorageLimitDialogMessage(t)
                 _state.update {
@@ -365,7 +423,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
                 AppListEvents.notifySharedAppRemoved(appId)
                 _state.update { it.copy(deleted = true) }
             } catch (t: Throwable) {
-                _state.update { it.copy(message = t.message ?: "Couldn't delete the shared app") }
+                _state.update { it.copy(message = t.message ?: "Couldn't remove the shared project") }
             }
         }
     }

@@ -24,7 +24,7 @@ internal data class AppDeletions(
 ) {
     fun visibleApps(apps: List<App>): List<App> = apps.filterNot { app ->
         val deletion = entries[app.id]
-        // IDs are reused when an APK is uploaded again after deleting its app. Only hide the
+        // IDs are reused when a file is uploaded again after deleting its app. Only hide the
         // deleted incarnation, including in stale refresh/page responses that arrive later.
         deletion != null && deletion.app.createdAt == app.createdAt && deletion.failureMessage == null
     }
@@ -62,7 +62,7 @@ internal class AppDeletionCoordinator(
                 deleteRequest(app.id)
                 complete(deletion.copy(pending = false))
             } catch (t: Throwable) {
-                val name = app.label.ifBlank { app.applicationId }
+                val name = app.displayName
                 complete(
                     deletion.copy(
                         pending = false,
