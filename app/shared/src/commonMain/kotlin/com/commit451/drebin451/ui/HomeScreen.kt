@@ -76,7 +76,7 @@ fun HomeScreen() {
     val snackbarHostState = remember { SnackbarHostState() }
     val launchPicker = rememberApkPicker { picked -> picked?.let { vm.upload(it) } }
     val tabPreference = rememberHomeTabPreference() ?: return
-    val selectedTab = tabPreference.load()
+    val selectedTab = tabPreference.selected
 
     // Hoisted above the loading/empty branches so swapping content never discards scroll state.
     val yoursListState = rememberLazyListState()
