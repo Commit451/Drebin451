@@ -7,6 +7,7 @@ import android.os.Build
 import com.commit451.drebin451.follow.initFollows
 import com.commit451.drebin451.push.NotificationChannels
 import com.commit451.drebin451.storagewarning.initStorageLimitWarningDismissal
+import com.commit451.drebin451.ui.initHomeTabPreference
 import com.commit451.drebin451.update.SelfUpdatePreferences
 
 /**
@@ -20,6 +21,7 @@ class Drebin451Application : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        initHomeTabPreference(this)
         initFollows(this)
         initStorageLimitWarningDismissal(this)
         createNotificationChannels()

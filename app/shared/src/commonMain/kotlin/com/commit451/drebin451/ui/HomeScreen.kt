@@ -45,7 +45,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,14 +75,8 @@ fun HomeScreen() {
     val user by UserManager.user.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val launchPicker = rememberApkPicker { picked -> picked?.let { vm.upload(it) } }
-    val tabPreference = rememberHomeTabPreference()
-    var selectedTab by rememberSaveable { mutableStateOf(tabPreference.load()) }
-
-    fun selectTab(tab: HomeTab) {
-        if (selectedTab == tab) return
-        selectedTab = tab
-        tabPreference.save(tab)
-    }
+    val tabPreference = rememberHomeTabPreference() ?: return
+    val selectedTab = tabPreference.load()
 
     // Hoisted above the loading/empty branches so swapping content never discards scroll state.
     val yoursListState = rememberLazyListState()
@@ -154,7 +147,7 @@ fun HomeScreen() {
             NavigationBar(containerColor = DrebinNavigationBarContainerColor()) {
                 NavigationBarItem(
                     selected = selectedTab == HomeTab.Yours,
-                    onClick = { selectTab(HomeTab.Yours) },
+                    onClick = { tabPreference.save(HomeTab.Yours) },
                     icon = { Icon(Icons.Filled.Home, contentDescription = null) },
                     label = { Text("Yours") },
                     colors = NavigationBarItemDefaults.colors(
@@ -165,7 +158,7 @@ fun HomeScreen() {
                 )
                 NavigationBarItem(
                     selected = selectedTab == HomeTab.Shared,
-                    onClick = { selectTab(HomeTab.Shared) },
+                    onClick = { tabPreference.save(HomeTab.Shared) },
                     icon = { Icon(Icons.Filled.Share, contentDescription = null) },
                     label = { Text("Shared") },
                     colors = NavigationBarItemDefaults.colors(

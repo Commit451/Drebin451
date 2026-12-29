@@ -7,8 +7,9 @@ enum class HomeTab(internal val storageKey: String) {
     Shared("shared"),
 }
 
+/** Null only while the initial preference read is in progress. */
 @Composable
-internal expect fun rememberHomeTabPreference(): HomeTabPreference
+internal expect fun rememberHomeTabPreference(): HomeTabPreference?
 
 internal class HomeTabPreference(
     private val read: () -> String?,
