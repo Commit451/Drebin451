@@ -37,7 +37,9 @@ The response is the full release. Save `appId`, `id` (the release ID), and `file
 requests. `projectId` is the user-chosen ID, not the owner-qualified `appId`. `files[]` includes
 `fileName` and `fileSizeBytes`. There is no Android package identity, version code, raw upload
 protocol or unauthenticated object URL. Files are never installed or unpacked for distribution.
-An APK can supply a missing icon; a bad or missing launcher icon does not reject a release.
+An APK can supply a missing icon. If extraction, lookup or storage of that automatic icon fails,
+the release can still publish without it. File storage, authorization and the release transaction
+are still required. A standalone icon edit reports its own errors.
 
 Repeated names for **releases** are allowed. Each normal POST publishes a new release even when
 `versionName` matches. To publish together, include all files in the same request. To extend an

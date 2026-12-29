@@ -17,8 +17,12 @@ import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.slf4j.LoggerFactory
 
 /** Firestore can wrap a transaction rejection in an SDK exception. */
 internal tailrec fun Throwable.publicationRejection(): Throwable? = when (this) {
@@ -36,6 +40,39 @@ internal fun notifyFollowers(publication: Publication) {
     )
 }
 
+private val iconLog = LoggerFactory.getLogger("Drebin451.upload")
+
+/** Only the extra launcher artwork is optional. Never retry the release transaction. */
+internal suspend fun stageLauncherIcon(
+    prepare: suspend () -> ProjectIcon?,
+    store: suspend (String) -> Unit,
+    discard: suspend (String) -> Boolean = Firebasis::deleteBlob,
+): ProjectIcon? {
+    var pending: ProjectIcon? = null
+    try {
+        val icon = prepare() ?: return null
+        pending = icon
+        store(icon.path)
+        return icon
+    } catch (failure: Exception) {
+        // An interrupted PUT may have created an object. This unique path has not been
+        // passed to publishVersion, so only this candidate is safe to discard here.
+        pending?.let { icon ->
+            withContext(NonCancellable) {
+                // Orphan reconciliation can retry if the storage service is still down.
+                val removed = try { discard(icon.path) } catch (_: Exception) { false }
+                if (!removed) iconLog.warn("Automatic icon cleanup deferred to reconciliation")
+            }
+        }
+        if (failure is CancellationException) throw failure
+        currentCoroutineContext().ensureActive()
+        iconLog.warn(
+            "Skipping automatic launcher icon ({}); continuing release", failure.javaClass.simpleName,
+        )
+        return null
+    }
+}
+
 internal fun Route.buildUploadRoute(publicBaseUrl: String, notify: (Publication) -> Unit) {
     post("/v1/releases") {
         val user = Firebasis.refreshPlanIfStale(requireUploader() ?: return@post)
@@ -49,12 +86,17 @@ internal fun Route.buildUploadRoute(publicBaseUrl: String, notify: (Publication)
                 Firebasis.uploadFile(file.storagePath, temp, "application/octet-stream")
             }
             val release = request.version
-            var icon: ProjectIcon? = null
-            if (request.launcherIcon != null && Firebasis.getApp(release.appId).acceptsLauncherIcon()) {
-                icon = newProjectIcon(publicBaseUrl, release.appId, user.uid)
-                staged += icon.path
-                Firebasis.uploadBytes(icon.path, request.launcherIcon.bytes, request.launcherIcon.contentType)
+            val icon = request.launcherIcon?.let { image ->
+                stageLauncherIcon(
+                    prepare = {
+                        if (Firebasis.getApp(release.appId).acceptsLauncherIcon()) {
+                            newProjectIcon(publicBaseUrl, release.appId, user.uid)
+                        } else null
+                    },
+                    store = { path -> Firebasis.uploadBytes(path, image.bytes, image.contentType) },
+                )
             }
+            if (icon != null) staged += icon.path
             result = withContext(NonCancellable) {
                 committing = true
                 val published = Firebasis.publishVersion(release, request.label, icon, request.policy, request.requireExisting)
