@@ -52,7 +52,10 @@ reads the resulting `BuildConfig.VERSION_NAME` and `VERSION_CODE` for Settings a
 
 The tag job builds one signed `Drebin451.apk` and publishes that same file to the `drebin451`
 project and then to GitHub Releases. The main job publishes a development release in that
-project. Use `DREBIN_API_KEY` for its owner. Neither job infers identity or version from the package.
+project. Both jobs use `keep-latest: true`: each successful publish retires all previous releases
+and files in that project, including manual uploads. CI checks that only the new release remains
+and that its downloaded APK matches the signed file. GitHub Releases retain the tagged APKs.
+Use `DREBIN_API_KEY` for the project owner. Neither job infers identity or version from the package.
 
 On Android, **Settings → Check for updates on startup** defaults to on. **Check for updates**
 also works with startup checks off. The checker reads GitHub's latest stable release metadata

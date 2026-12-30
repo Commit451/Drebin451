@@ -92,6 +92,7 @@ jobs:
               - 'core/**'
               - 'gradle/**'
               - 'scripts/prepare-build-secrets.sh'
+              - 'scripts/verify-published-apk.py'
               - 'build.gradle.kts'
               - 'settings.gradle.kts'
               - '.github/workflows/deploy.yml'
@@ -288,14 +289,24 @@ jobs:
         run: ./gradlew :app:androidApp:assembleRelease --warning-mode all
 
       - name: Publish APK to Drebin451
+        id: publish
         uses: Commit451/drebin451-release@86b1f68ce44e3a7a20d731a3f21bd83ed0a4ce4a # v2 multipart releases
         with:
           api-key: ${{ secrets.DREBIN_API_KEY }}
           project-id: drebin451
           project-name: Drebin451
+          keep-latest: true
           version-name: "Development ${{ github.run_number }}"
           files: app/androidApp/build/outputs/apk/release/androidApp-release.apk
           note: ${{ github.event.head_commit.message }}
+      - name: Verify the sole Drebin451 release and its APK checksum
+        env:
+          DREBIN_API_KEY: ${{ secrets.DREBIN_API_KEY }}
+          APP_ID: ${{ steps.publish.outputs.app-id }}
+          RELEASE_ID: ${{ steps.publish.outputs.release-id }}
+        run: >-
+          python3 -I scripts/verify-published-apk.py
+          app/androidApp/build/outputs/apk/release/androidApp-release.apk "Development $GITHUB_RUN_NUMBER"
 
   deploy-web:
     needs: [test, changes, deploy-server]
@@ -384,11 +395,13 @@ jobs:
       - name: Prepare the release APK
         run: cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Drebin451.apk
       - name: Publish the tagged APK to Drebin451
+        id: publish
         uses: Commit451/drebin451-release@86b1f68ce44e3a7a20d731a3f21bd83ed0a4ce4a # v2 multipart releases
         with:
           api-key: ${{ secrets.DREBIN_API_KEY }}
           project-id: drebin451
           project-name: Drebin451
+          keep-latest: true
           version-name: ${{ github.ref_name }}
           files: Drebin451.apk
           note: GitHub release ${{ github.ref_name }}
@@ -398,3 +411,9 @@ jobs:
           files: Drebin451.apk
           fail_on_unmatched_files: true
           generate_release_notes: true
+      - name: Verify the sole Drebin451 release and its APK checksum
+        env:
+          DREBIN_API_KEY: ${{ secrets.DREBIN_API_KEY }}
+          APP_ID: ${{ steps.publish.outputs.app-id }}
+          RELEASE_ID: ${{ steps.publish.outputs.release-id }}
+        run: python3 -I scripts/verify-published-apk.py Drebin451.apk "$GITHUB_REF_NAME"
