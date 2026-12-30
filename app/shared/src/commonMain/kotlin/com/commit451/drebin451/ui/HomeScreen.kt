@@ -356,7 +356,7 @@ private fun AppCard(
         onClick = onClick,
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 4.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppIcon(
@@ -367,47 +367,13 @@ private fun AppCard(
             )
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        app.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f, fill = false),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Box {
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(Icons.Default.MoreHoriz, contentDescription = "Project options")
-                        }
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Share") },
-                                onClick = {
-                                    menuExpanded = false
-                                    onShare()
-                                },
-                            )
-                            onDeleteShared?.let { delete ->
-                                DropdownMenuItem(
-                                    text = { Text(if (deletingShared) "Removing…" else "Remove") },
-                                    enabled = !deletingShared,
-                                    onClick = {
-                                        menuExpanded = false
-                                        delete()
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
+                Text(
+                    app.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (isShared) {
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         "Shared by ${app.ownerName.ifBlank { "another user" }}",
                         style = MaterialTheme.typography.bodySmall,
@@ -416,7 +382,6 @@ private fun AppCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
                 Text(
                     app.releaseSummary(),
                     style = MaterialTheme.typography.bodyMedium,
@@ -429,6 +394,33 @@ private fun AppCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(Icons.Default.MoreHoriz, contentDescription = "Project options")
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Share") },
+                        onClick = {
+                            menuExpanded = false
+                            onShare()
+                        },
+                    )
+                    onDeleteShared?.let { delete ->
+                        DropdownMenuItem(
+                            text = { Text(if (deletingShared) "Removing…" else "Remove") },
+                            enabled = !deletingShared,
+                            onClick = {
+                                menuExpanded = false
+                                delete()
+                            },
+                        )
+                    }
+                }
             }
         }
     }
