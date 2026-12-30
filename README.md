@@ -23,8 +23,10 @@ the page and tap **Open in Drebin451** or reopen the original link. Sign in to s
 project or release.
 
 A release holds **1–32 files**, each up to **1 GiB**, subject to account storage. The ZIP is generated
-on demand, not stored as an extra copy. An uploaded ZIP stays intact. Android offers **Save as…** for
-every file. Drebin451 does not install, sign or convert distributions.
+on demand, not stored as an extra copy. An uploaded ZIP stays intact. The Android app offers **Save as…**
+for every file and **Install** for individual `.apk` files. Android asks you to confirm the installation
+and may first ask you to allow installs from Drebin451. The website only offers downloads.
+Drebin451 does not sign or convert distributions.
 
 Open a project and choose **⋮ → Rename project** to edit its display name without publishing a release.
 The project ID, files and share links stay the same. From the same menu, **Add icon**, **Change icon**

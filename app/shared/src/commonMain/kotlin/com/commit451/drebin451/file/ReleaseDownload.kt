@@ -7,7 +7,7 @@ import com.commit451.drebin451.model.BuildFiles
 import com.commit451.drebin451.model.ReleaseFile
 import kotlinx.serialization.Serializable
 
-/** Small enough to save while the system document picker is on top. A null file ID requests a ZIP. */
+/** Small enough to save while a system screen is on top. A null file ID requests a ZIP. */
 @Serializable
 internal data class ReleaseDownload(
     val appId: String,
@@ -29,6 +29,9 @@ internal interface FileDownloader {
     val active: ReleaseDownload?
     fun start(download: ReleaseDownload)
     fun cancel()
+
+    /** Optional additional action. Browsers only offer the regular download. */
+    fun installAction(download: ReleaseDownload): (() -> Unit)? = null
 }
 
 @Composable

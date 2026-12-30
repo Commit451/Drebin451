@@ -2,13 +2,17 @@ package com.commit451.drebin451.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -66,13 +70,9 @@ internal fun ReleaseFiles(
     }
     release.files.forEachIndexed { index, file ->
         if (index > 0) HorizontalDivider()
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            FileLabel(file.fileName, file.fileSizeBytes, Modifier.weight(1f))
-            val download = release.download(file)
+        val download = release.download(file)
+        val install = downloader.installAction(download)
+        ReleaseFileRow(file, wrapActions = install != null && active != download) {
             if (active == download) {
                 TextButton(onClick = downloader::cancel) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -86,12 +86,42 @@ internal fun ReleaseFiles(
                 ) {
                     Text(downloader.actionLabel)
                 }
+                if (install != null) {
+                    Button(
+                        onClick = install,
+                        enabled = enabled,
+                        modifier = Modifier.semantics { contentDescription = "Install ${file.fileName}" },
+                    ) { Text("Install") }
+                }
             }
             if (onRemove != null && release.files.size > 1) {
                 IconButton(onClick = { onRemove(file) }, enabled = enabled) {
                     Icon(Icons.Default.DeleteOutline, contentDescription = "Remove ${file.fileName}")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReleaseFileRow(file: ReleaseFile, wrapActions: Boolean, actions: @Composable RowScope.() -> Unit) {
+    val modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+    val spacing = Arrangement.spacedBy(4.dp)
+    if (wrapActions) {
+        // Move the buttons together below long filenames instead of squeezing the name on phones.
+        FlowRow(
+            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            FileLabel(file.fileName, file.fileSizeBytes)
+            Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically, content = actions)
+        }
+    } else {
+        Row(modifier, horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+            FileLabel(file.fileName, file.fileSizeBytes, Modifier.weight(1f))
+            actions()
         }
     }
 }

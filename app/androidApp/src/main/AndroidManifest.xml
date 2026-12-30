@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android 13+: required to display the "new release" push notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only for user-initiated installs of individual APKs. Android confirms each install. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".Drebin451Application"
@@ -38,6 +40,10 @@
                     android:scheme="https" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".file.ApkInstallReceiver"
+            android:exported="false" />
 
         <!-- FCM: receives "new release" pushes for followed apps and posts a deep-linking notification. -->
         <service

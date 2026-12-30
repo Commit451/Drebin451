@@ -6,7 +6,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.OutputStream
 
-/** Stream to the selected document. A generated ZIP has no known compressed size. */
+/** Stream to a document or Android install session. A generated ZIP has no known compressed size. */
 internal suspend fun ByteReadChannel.copyDownloadTo(output: OutputStream, expectedSize: Long?) {
     val buffer = ByteArray(64 * 1024)
     var total = 0L
