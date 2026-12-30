@@ -282,15 +282,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                     )
                                     DropdownMenuItem(
                                         enabled = state.canEditProject(user?.uid),
-                                        text = {
-                                            Column {
-                                                Text(if (app.imageUrl.isBlank()) "Add icon" else "Change icon")
-                                                Text(
-                                                    "PNG/JPEG • 2 MiB • 2048 × 2048 max",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                )
-                                            }
-                                        },
+                                        text = { Text(if (app.imageUrl.isBlank()) "Add icon" else "Change icon") },
                                         onClick = {
                                             appMenuExpanded = false
                                             launchIconPicker()
