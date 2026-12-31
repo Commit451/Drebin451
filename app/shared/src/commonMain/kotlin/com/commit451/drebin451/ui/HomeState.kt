@@ -6,7 +6,7 @@ import com.commit451.drebin451.model.StorageStatus
 data class HomeState(
     /** Apps owned by the signed-in user. */
     val apps: List<App> = emptyList(),
-    /** Apps the signed-in user added by opening a share URL. */
+    /** Projects shared directly or through organization membership. */
     val sharedApps: List<App> = emptyList(),
     val loading: Boolean = true,
     // Drives the pull-to-refresh indicator; distinct from [loading] (the initial full-screen spinner).

@@ -1,7 +1,9 @@
 package com.commit451.drebin451.firebase
 
+import com.commit451.drebin451.model.App
 import com.commit451.drebin451.push.PushData
 import com.commit451.drebin451.push.PushTopics
+import com.commit451.drebin451.share.ShareLinks
 import com.google.firebase.messaging.AndroidConfig
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.Message
@@ -16,7 +18,7 @@ object Messenger {
     private val log = LoggerFactory.getLogger(Messenger::class.java)
 
     /**
-     * Notifies every device subscribed to [appId]'s update topic that a new version was uploaded.
+     * Notifies every device subscribed to the update topic for [app].
      *
      * Sends a data-only message so Android calls `AppMessagingService.onMessageReceived()` in both
      * foreground and background. The service then posts the visible notification with an explicit
@@ -25,40 +27,27 @@ object Messenger {
      * HIGH priority for prompt delivery. Best-effort: any failure is logged and swallowed so it can
      * never fail the upload that triggered it.
      */
-    fun sendNewVersion(
-        appId: String,
-        title: String,
-        body: String,
-        deepLink: String
-    ) {
+    fun sendNewVersion(app: App, versionId: String) {
         try {
-            val message = buildNewVersionMessage(
-                appId = appId,
-                title = title,
-                body = body,
-                deepLink = deepLink,
-            )
+            val message = buildNewVersionMessage(app, versionId)
             val messageId = FirebaseMessaging.getInstance().send(message)
-            log.info("Sent new-version push for $appId (messageId=$messageId)")
+            log.info("Sent new-version push for ${app.id} (messageId=$messageId)")
         } catch (t: Throwable) {
-            log.warn("Failed to send new-version push for $appId", t)
+            log.warn("Failed to send new-version push for ${app.id}", t)
         }
     }
 
-    internal fun buildNewVersionMessage(
-        appId: String,
-        title: String,
-        body: String,
-        deepLink: String,
-    ): Message {
+    internal fun buildNewVersionMessage(app: App, versionId: String): Message {
+        // Subscriptions can outlive every grant, including the last organization assignment.
+        // Fetch details after the tap, never send them or an invitation to the topic.
         val data = mapOf(
-            PushData.TITLE to title,
-            PushData.BODY to body,
-            PushData.APP_ID to appId,
-            PushData.DEEP_LINK to deepLink,
+            PushData.TITLE to "Drebin451",
+            PushData.BODY to "A new release is available",
+            PushData.APP_ID to app.id,
+            PushData.DEEP_LINK to ShareLinks.releaseUrl(Firebasis.followTarget(app), versionId),
         )
         return Message.builder()
-            .setTopic(PushTopics.appUpdates(appId))
+            .setTopic(PushTopics.appUpdates(app.id))
             .putAllData(data)
             .setAndroidConfig(
                 AndroidConfig.builder()

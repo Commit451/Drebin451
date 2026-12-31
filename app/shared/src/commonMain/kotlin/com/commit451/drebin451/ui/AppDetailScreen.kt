@@ -95,9 +95,9 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     val user by UserManager.user.collectAsStateWithLifecycle()
     val isOwner = app.isOwnedBy(user?.uid)
     var confirmRemoveIcon by remember(app.id) { mutableStateOf(false) }
-    // Following is available wherever push is (Android) — owners included, since uploads can come
-    // from CI / the API, not just from this device. Hidden on web (no push there).
-    val showFollow = isPushSupported()
+    // Topic subscriptions outlive membership. Don't offer a new one for organization-only access,
+    // but keep Unfollow available if a user removed an independent direct share.
+    val showFollow = isPushSupported() && (app.shareId.isNotBlank() || state.following)
     var requestNotifPermission by remember { mutableStateOf(false) }
     var appMenuExpanded by remember { mutableStateOf(false) }
     var showDeleteBuilds by remember(app.id) { mutableStateOf(false) }
@@ -256,7 +256,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                 }
                             }
                         }
-                        Box {
+                        if (app.shareId.isNotBlank()) Box {
                             IconButton(onClick = { appMenuExpanded = true }) {
                                 Icon(Icons.Default.MoreVert, contentDescription = "Project options")
                             }
@@ -318,7 +318,7 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
                                     )
                                 } else {
                                     DropdownMenuItem(
-                                        text = { Text("Remove from Shared") },
+                                        text = { Text(if (app.sharedVia.isEmpty()) "Remove from Shared" else "Remove direct share") },
                                         onClick = {
                                             appMenuExpanded = false
                                             confirmDeleteShared = true
@@ -512,13 +512,10 @@ internal fun AppDetailScreen(route: AppDetailRoute) {
     }
 
     if (confirmDeleteShared) {
-        val name = app.displayName
         DrebinAlertDialog(
             onDismissRequest = { confirmDeleteShared = false },
             title = { Text("Remove shared project?") },
-            text = {
-                Text("\"$name\" will be removed from your Shared tab. The owner's files won't change.")
-            },
+            text = { Text(app.removeShareMessage()) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDeleteShared = false

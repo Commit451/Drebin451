@@ -13,7 +13,7 @@ import com.commit451.drebin451.share.ShareTarget
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
-/** Release pushes are data-only. Taps use the same HTTPS link as sharing a release. */
+/** Release pushes are data-only. Taps use the release link format but require existing access. */
 class AppMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {

@@ -339,11 +339,12 @@ class HomeViewModel : ViewModel() {
                 val name = app.displayName
                 _state.update { state ->
                     state.copy(
-                        sharedApps = state.sharedApps.filterNot { it.id == app.id },
+                        sharedApps = state.sharedApps.withoutDirectShare(app.id),
                         deletingSharedAppIds = state.deletingSharedAppIds - app.id,
-                        message = "Removed $name from Shared",
+                        message = if (app.sharedVia.isEmpty()) "Removed $name from Shared" else "Removed direct share",
                     )
                 }
+                silentRefresh()
             } catch (t: Throwable) {
                 _state.update {
                     it.copy(

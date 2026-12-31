@@ -153,12 +153,14 @@ internal fun ReleaseDetailScreen(route: ReleaseDetailRoute) {
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        TextButton(onClick = {
-                            navigator.push(AppShareRoute(app, version.id, releaseTitle))
-                        }) {
-                            Icon(Icons.Default.Share, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Share release")
+                        if (app.shareId.isNotBlank()) {
+                            TextButton(onClick = {
+                                navigator.push(AppShareRoute(app, version.id, releaseTitle))
+                            }) {
+                                Icon(Icons.Default.Share, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Share release")
+                            }
                         }
                         if (version.note.isNotBlank()) {
                             Text(version.note, style = MaterialTheme.typography.bodyMedium)

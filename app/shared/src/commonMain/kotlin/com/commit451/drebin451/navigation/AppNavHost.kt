@@ -35,6 +35,7 @@ import com.commit451.drebin451.ui.DebugScreen
 import com.commit451.drebin451.ui.DrebinAlertDialog
 import com.commit451.drebin451.ui.HomeScreen
 import com.commit451.drebin451.ui.LoginScreen
+import com.commit451.drebin451.ui.OrganizationsScreen
 import com.commit451.drebin451.ui.PricingScreen
 import com.commit451.drebin451.ui.ReleaseDetailScreen
 import com.commit451.drebin451.ui.SettingsScreen
@@ -73,6 +74,7 @@ private val appEntryProvider = entryProvider<AppRoute> {
     entry<ReleaseDetailRoute> { route -> ReleaseDetailScreen(route) }
     entry<SettingsRoute> { SettingsScreen() }
     entry<ApiKeysRoute> { ApiKeysScreen() }
+    entry<OrganizationsRoute> { OrganizationsScreen() }
     entry<SubscriptionRoute> { SubscriptionScreen() }
     entry<StorageUsageRoute> { StorageUsageScreen() }
 }
@@ -163,7 +165,8 @@ internal suspend fun resolvePendingLink(
 ): LinkFailure? {
     if (!canHandlePendingDeepLink(currentRoute, signedIn)) return null
     val target = PendingDeepLink.target.value ?: return null
-    // The Shared entry is committed even if the subsequent release lookup fails.
+    // A share can add a direct grant even if the release lookup fails. Notification targets
+    // use the same route, but the server only checks the viewer's existing access.
     suspend fun openShare(shareId: String): App =
         addSharedApp(shareId).also { AppListEvents.notifyChanged() }
 

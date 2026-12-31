@@ -4,6 +4,9 @@ import com.commit451.drebin451.apikey.ApiKeys
 import com.commit451.drebin451.firebase.ApiKeyHeader
 import com.commit451.drebin451.firebase.BuildNotFound
 import com.commit451.drebin451.firebase.Firebasis
+import com.commit451.drebin451.firebase.InvalidOrganization
+import com.commit451.drebin451.firebase.OrganizationForbidden
+import com.commit451.drebin451.firebase.OrganizationNotFound
 import com.commit451.drebin451.firebase.ProjectForbidden
 import com.commit451.drebin451.firebase.ProjectNotFound
 import com.commit451.drebin451.firebase.Publication
@@ -108,12 +111,6 @@ internal fun normalizedBatchVersionIds(versionIds: List<String>): List<String> {
     val normalized = versionIds.map { it.trim() }
     require(normalized.none { it.isEmpty() }) { "Build IDs cannot be blank." }
     return normalized.distinct()
-}
-
-internal fun newVersionPushBody(versionName: String, note: String): String {
-    val base = "${versionName.ifBlank { "A new release" }} is available"
-    val normalizedNote = normalizeVersionNote(note)
-    return if (normalizedNote.isBlank()) base else "$base\n$normalizedNote"
 }
 
 internal fun appIconUrl(
@@ -349,7 +346,9 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
             )
         }
 
-        // Apps the caller added by opening random public share URLs.
+        organizationRoutes()
+
+        // Direct shares and projects inherited from organization membership.
         get("/$prefix/shared-apps") {
             val auth = requireUser() ?: return@get
             call.respond(
@@ -363,7 +362,7 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
 
         appSharePreviewRoutes()
 
-        // Open a public app share: add the app to this user's Shared collection and return it.
+        // Open a share or a notification. Only a real share token grants access.
         post("/$prefix/app-shares/{shareId}") {
             val auth = requireUser() ?: return@post
             val shareId =
@@ -386,18 +385,11 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
         buildUploadRoute(publicBaseUrl, notify)
         projectIconRoutes(publicBaseUrl)
 
-        // Single app listing (auth; owner or added-to-Shared only).
+        // Only return the caller's view: organization members must not receive the public link.
         get("/$prefix/apps/{id}") {
             val auth = requireUser() ?: return@get
             val id = call.parameters["id"] ?: throw IllegalArgumentException("Missing id")
-            when (val app = Firebasis.getApp(id)) {
-                null -> call.respond(HttpStatusCode.NotFound)
-                else -> if (!Firebasis.canAccessApp(auth.uid, app)) {
-                    call.respond(HttpStatusCode.Forbidden)
-                } else {
-                    call.respond(app)
-                }
-            }
+            call.respond(Firebasis.appForViewer(auth.uid, id))
         }
 
         patch("/$prefix/apps/{id}") {
@@ -424,66 +416,32 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
             }
         }
 
-        // A project's releases, newest publication first, paged 10 at a time by default (auth).
+        // Project, grants and release data are read together, before returning anything to the caller.
         get("/$prefix/apps/{id}/releases") {
             val auth = requireUser() ?: return@get
-            val id = call.parameters["id"] ?: throw IllegalArgumentException("Missing id")
-            when (val app = Firebasis.getApp(id)) {
-                null -> call.respond(HttpStatusCode.NotFound)
-                else -> if (!Firebasis.canAccessApp(auth.uid, app)) {
-                    call.respond(HttpStatusCode.Forbidden)
-                } else {
-                    call.respond(
-                        Firebasis.listVersions(
-                            appId = id,
-                            pageSize = call.pageSize(),
-                            pageToken = call.pageToken(),
-                        ),
-                    )
-                }
-            }
+            call.respond(
+                Firebasis.listVersions(
+                    uid = auth.uid,
+                    appId = requireNotNull(call.parameters["id"]),
+                    pageSize = call.pageSize(),
+                    pageToken = call.pageToken(),
+                ),
+            )
         }
 
-        // Single release/version detail (auth; owner or added-to-Shared only).
         get("/$prefix/apps/{appId}/releases/{versionId}") {
             val auth = requireUser() ?: return@get
-            val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
-            val versionId =
-                call.parameters["versionId"] ?: throw IllegalArgumentException("Missing versionId")
-            val app = Firebasis.getApp(appId) ?: run {
-                call.respond(HttpStatusCode.NotFound)
-                return@get
-            }
-            if (!Firebasis.canAccessApp(auth.uid, app)) {
-                call.respond(HttpStatusCode.Forbidden)
-                return@get
-            }
-            when (val version = Firebasis.getVersion(appId, versionId)) {
-                null -> call.respond(HttpStatusCode.NotFound)
-                else -> call.respond(version)
-            }
+            val appId = requireNotNull(call.parameters["appId"])
+            val versionId = requireNotNull(call.parameters["versionId"])
+            call.respond(Firebasis.versionForViewer(auth.uid, appId, versionId))
         }
 
-        // Fetch only the note for a specific uploaded version. The full version list already includes
-        // this field; this small endpoint is for automation that wants just the note.
         get("/$prefix/apps/{appId}/releases/{versionId}/note") {
             val auth = requireUser() ?: return@get
-            val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
-            val versionId =
-                call.parameters["versionId"] ?: throw IllegalArgumentException("Missing versionId")
-            val app = Firebasis.getApp(appId)
-            if (app == null) {
-                call.respond(HttpStatusCode.NotFound)
-                return@get
-            }
-            if (!Firebasis.canAccessApp(auth.uid, app)) {
-                call.respond(HttpStatusCode.Forbidden)
-                return@get
-            }
-            when (val version = Firebasis.getVersion(appId, versionId)) {
-                null -> call.respond(HttpStatusCode.NotFound)
-                else -> call.respond(VersionNote(version.note))
-            }
+            val appId = requireNotNull(call.parameters["appId"])
+            val versionId = requireNotNull(call.parameters["versionId"])
+            val version = Firebasis.versionForViewer(auth.uid, appId, versionId)
+            call.respond(VersionNote(version.note))
         }
 
         // Edit the free-text note on a version (owner only). This deliberately leaves updatedAt and
@@ -719,16 +677,19 @@ private fun ApplicationCall.pageSize(): Int? =
 private fun ApplicationCall.pageToken(): String? =
     request.queryParameters["pageToken"]?.takeIf { it.isNotBlank() }
 
-internal fun statusForException(cause: Throwable): HttpStatusCode = when (cause.publicationRejection() ?: cause) {
+private fun Throwable.requestRejection(): Throwable? = publicationRejection() ?: generateSequence(this) { it.cause }
+    .firstOrNull { it is OrganizationForbidden || it is OrganizationNotFound || it is InvalidOrganization }
+
+internal fun statusForException(cause: Throwable): HttpStatusCode = when (cause.requestRejection() ?: cause) {
     is StorageQuotaExceededException -> HttpStatusCode.PaymentRequired
-    is ProjectForbidden -> HttpStatusCode.Forbidden
-    is ProjectNotFound, is BuildNotFound -> HttpStatusCode.NotFound
+    is ProjectForbidden, is OrganizationForbidden -> HttpStatusCode.Forbidden
+    is ProjectNotFound, is BuildNotFound, is OrganizationNotFound -> HttpStatusCode.NotFound
     is IllegalArgumentException -> HttpStatusCode.BadRequest
     else -> HttpStatusCode.InternalServerError
 }
 
 internal fun errorResponseForException(cause: Throwable): ErrorResponse? {
-    val quotaCause = cause.publicationRejection() ?: return null
+    val quotaCause = cause.requestRejection() ?: return null
     if (quotaCause !is StorageQuotaExceededException) return ErrorResponse(quotaCause.message.orEmpty())
     val message = if (PlanLimits.normalized(quotaCause.plan) == PlanIds.PRO) {
         PRO_STORAGE_QUOTA_EXCEEDED_ERROR_MESSAGE

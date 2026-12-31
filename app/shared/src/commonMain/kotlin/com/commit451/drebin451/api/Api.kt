@@ -7,6 +7,7 @@ import com.commit451.drebin451.file.ReleaseDownload
 import com.commit451.drebin451.file.ReleaseUpload
 import com.commit451.drebin451.file.UploadBody
 import com.commit451.drebin451.file.uploadFiles
+import com.commit451.drebin451.model.AddOrganizationMemberRequest
 import com.commit451.drebin451.model.ApiKey
 import com.commit451.drebin451.model.ApiKeyCreated
 import com.commit451.drebin451.model.App
@@ -16,8 +17,12 @@ import com.commit451.drebin451.model.BatchDeleteVersionsRequest
 import com.commit451.drebin451.model.BatchDeleteVersionsResponse
 import com.commit451.drebin451.model.BillingPrice
 import com.commit451.drebin451.model.BillingSession
+import com.commit451.drebin451.model.ChangeOrganizationRoleRequest
 import com.commit451.drebin451.model.Config
 import com.commit451.drebin451.model.CreateApiKeyRequest
+import com.commit451.drebin451.model.CreateOrganizationRequest
+import com.commit451.drebin451.model.Organization
+import com.commit451.drebin451.model.OrganizationRole
 import com.commit451.drebin451.model.PaginatedResponse
 import com.commit451.drebin451.model.PasswordResetRequest
 import com.commit451.drebin451.model.ReleaseFile
@@ -150,7 +155,42 @@ object Api {
             pageToken?.let { parameter("pageToken", it) }
         }.bodyOrThrow()
 
-    /** Apps the caller added by opening a public share URL. */
+    suspend fun organizations(): List<Organization> = client.get("$baseUrl/organizations").bodyOrThrow()
+
+    suspend fun createOrganization(name: String): Organization =
+        client.post("$baseUrl/organizations") {
+            contentType(ContentType.Application.Json)
+            setBody(CreateOrganizationRequest(name))
+        }.bodyOrThrow()
+
+    suspend fun deleteOrganization(id: String) {
+        client.delete("$baseUrl/organizations/$id").throwIfError()
+    }
+
+    suspend fun addOrganizationMember(id: String, emailOrId: String, role: OrganizationRole) {
+        client.post("$baseUrl/organizations/$id/members") {
+            contentType(ContentType.Application.Json)
+            setBody(AddOrganizationMemberRequest(emailOrId, role))
+        }.throwIfError()
+    }
+
+    suspend fun changeOrganizationRole(id: String, uid: String, role: OrganizationRole) {
+        client.patch("$baseUrl/organizations/$id/members/$uid") {
+            contentType(ContentType.Application.Json)
+            setBody(ChangeOrganizationRoleRequest(role))
+        }.throwIfError()
+    }
+
+    suspend fun removeOrganizationMember(id: String, uid: String) {
+        client.delete("$baseUrl/organizations/$id/members/$uid").throwIfError()
+    }
+
+    suspend fun assignOrganizationProject(id: String, projectId: String, assigned: Boolean) {
+        val url = "$baseUrl/organizations/$id/projects/$projectId"
+        (if (assigned) client.post(url) else client.delete(url)).throwIfError()
+    }
+
+    /** Direct shares and projects inherited through organization membership. */
     suspend fun sharedApps(
         pageToken: String? = null,
         pageSize: Int = PAGE_SIZE

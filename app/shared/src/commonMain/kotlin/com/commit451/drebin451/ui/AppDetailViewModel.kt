@@ -438,9 +438,7 @@ class AppDetailViewModel(initialApp: App) : ViewModel() {
     }
 
     /**
-     * Removes this app from the signed-in user's Shared collection. Reuses [AppDetailState.deleted]
-     * to send the screen back, since the app is gone from this user's Shared tab (the owner's copy is
-     * untouched).
+     * Removes a direct share and returns to Home, preserving any organization access.
      */
     fun deleteSharedApp() {
         viewModelScope.launch {

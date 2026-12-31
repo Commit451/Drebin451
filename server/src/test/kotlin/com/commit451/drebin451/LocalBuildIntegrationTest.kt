@@ -2,11 +2,16 @@ package com.commit451.drebin451
 
 import com.commit451.drebin451.apikey.ApiKeys
 import com.commit451.drebin451.firebase.Firebasis
+import com.commit451.drebin451.firebase.forViewer
+import com.commit451.drebin451.firebase.readSnapshot
 import com.commit451.drebin451.model.ApiKey
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.AppSharePreview
 import com.commit451.drebin451.model.RenameProjectRequest
+import com.commit451.drebin451.model.Organization
+import com.commit451.drebin451.model.OrganizationRole.Member
+import com.commit451.drebin451.model.OrganizationRole.Owner
 import com.commit451.drebin451.model.PaginatedResponse
 import com.commit451.drebin451.model.PlanLimits
 import com.commit451.drebin451.model.StorageStatus
@@ -16,13 +21,18 @@ import com.google.auth.oauth2.AccessToken
 import com.google.auth.oauth2.GoogleCredentials
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.UserRecord
 import com.google.firebase.cloud.FirestoreClient
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.Assume.assumeTrue
 import java.awt.image.BufferedImage
@@ -37,12 +47,14 @@ import java.time.Duration
 import java.util.zip.ZipInputStream
 import java.util.Date
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Opt-in end-to-end check. Only in-memory emulators on loopback; no FCM calls or real credentials. */
@@ -146,6 +158,7 @@ class LocalBuildIntegrationTest {
                 api(url, token = recipient, expected = 403)
                 api(url, token = null, expected = 401)
             }
+            checkOrganizations(first, recipient, share)
             api("app-shares/$share", "POST", token = recipient)
             val response = api(single, token = recipient)
             assertContentEquals(mac.second, response.body())
@@ -308,6 +321,290 @@ class LocalBuildIntegrationTest {
             firebase.delete()
             http.close()
         }
+    }
+
+    private suspend fun checkOrganizations(first: AppVersion, recipient: String, share: String) {
+        val viewer = "viewer-$uid"
+        val outsider = createKey("outsider-$uid")
+        val game = "apps/${first.appId}"
+        val release = "$game/releases/${first.id}"
+        val file = "$release/files/${first.files.first().id}/download"
+        fun postJson(path: String, json: String, token: String = key, expected: Int = 204) =
+            api(path, "POST", json.encodeToByteArray(), token, expected, "application/json")
+        fun create(name: String) = postJson("organizations", """{"name":"$name"}""", expected = 200).json<Organization>()
+        fun shared(query: String = "") = api("shared-apps$query", token = recipient).json<PaginatedResponse<App>>()
+        fun orgs(token: String) = api("organizations", token = token).json<List<Organization>>()
+        api("organizations", token = null, expected = 401)
+        postJson("organizations", """{"name":" "}""", expected = 400)
+        postJson("organizations", """{"name":"Team","memberIds":["$viewer"]}""", expected = 400)
+        val org = create(" Test Team ")
+        assertTrue(org.isOwner)
+        assertEquals(uid, org.members.single().uid)
+        assertEquals(Owner, org.members.single().role)
+        assertEquals("Test Team", org.name)
+        val team = "organizations/${org.id}"
+        val assignment = "$team/projects/game"
+        fun add(value: String, expected: Int = 204, token: String = key) =
+            postJson("$team/members", """{"emailOrId":"$value"}""", token, expected)
+        api(assignment, "POST", expected = 204)
+        api(assignment, "POST", expected = 204)
+        assertEquals(listOf(org.id), api(game).json<App>().organizationIds)
+        assertTrue(shared().items.isEmpty())
+        add(uid, 400)
+        add("unknown-$uid", 400)
+        add("not/a/uid", 400)
+        add("invalid@", 400)
+        api("$team/projects/unknown", "POST", expected = 404)
+        // Optional Firebase Auth emulator: verify that a claimed but unverified address grants nothing.
+        System.getenv("FIREBASE_AUTH_EMULATOR_HOST")?.let { host ->
+            check(host.matches(Regex("127\\.0\\.0\\.1:[0-9]+")))
+            val auth = FirebaseAuth.getInstance()
+            val email = "$viewer@example.invalid"
+            add(email, 400)
+            auth.createUser(UserRecord.CreateRequest().setUid(viewer).setEmail(email).setEmailVerified(false))
+            add(email, 400)
+            assertTrue(shared().items.isEmpty())
+            auth.updateUser(UserRecord.UpdateRequest(viewer).setEmailVerified(true))
+            add(email)
+            assertEquals(first.appId, shared().items.single().id)
+            api("$team/members/$viewer", "DELETE", expected = 204)
+            auth.deleteUser(viewer)
+        }
+        // An old project reference must not carry its assignment into a later membership.
+        val beforeJoin = requireNotNull(Firebasis.getApp(first.appId))
+        val notification = "app-shares/${Firebasis.followTarget(beforeJoin)}"
+        assertEquals(listOf(org.id), beforeJoin.organizationIds)
+        api(game, token = recipient, expected = 403)
+        checkChangingAccess(first.appId, viewer) {
+            api(assignment, "DELETE", expected = 204)
+            add(viewer)
+        }
+        assertTrue(shared().items.isEmpty())
+        assertTrue(api(team, token = recipient).json<Organization>().projects.isEmpty())
+        api(notification, "POST", token = recipient, expected = 404)
+        for (path in listOf(game, "$game/releases", release, "$release/note", file, "$release/download")) {
+            api(path, token = recipient, expected = 403)
+        }
+        api(assignment, "POST", expected = 204)
+        add(viewer)
+        assertEquals(listOf(uid, viewer), orgs(key).single().members.map { it.uid })
+        assertEquals(api(team, token = recipient).json<Organization>(), orgs(recipient).single())
+        checkRoles(team, viewer, recipient, outsider, first.appId)
+        assertTrue(orgs(outsider).isEmpty())
+        assertTrue(api("apps", token = recipient).json<PaginatedResponse<App>>().items.isEmpty())
+        assertTrue(api("shared-apps").json<PaginatedResponse<App>>().items.isEmpty())
+        val visible = shared().items.single()
+        assertEquals(uid, visible.ownerUserId)
+        assertEquals(listOf(org.name), visible.sharedVia)
+        assertTrue(visible.shareId.isEmpty() && visible.organizationIds.isEmpty())
+        assertEquals(visible, api(game, token = recipient).json<App>())
+        assertEquals(visible, api(notification, "POST", token = recipient).json<App>())
+        api(notification, "POST", token = outsider, expected = 404)
+        api("$game/releases", token = recipient)
+        api(release, token = recipient)
+        api("$release/note", token = recipient)
+        api(file, token = recipient)
+        api("$release/download", token = recipient)
+        api(file, token = outsider, expected = 403)
+        api(game, "DELETE", token = recipient, expected = 403)
+        api("$release/note", "DELETE", token = recipient, expected = 403)
+        api("$game/share-id/refresh", "POST", token = recipient, expected = 403)
+        api(assignment, "POST", token = recipient, expected = 403)
+        api(assignment, "DELETE", token = recipient, expected = 403)
+        add("outsider-$uid", 403, recipient)
+        api("$team/members/$viewer", "DELETE", token = outsider, expected = 403)
+        api(team, "DELETE", token = recipient, expected = 403)
+        // Assign a project after joining and publish again. Pagination must not duplicate overlapping grants.
+        fun publish() = upload("readme.txt" to byteArrayOf(1), fields = mapOf("projectId" to "second.app")).json<AppVersion>()
+        val second = publish()
+        assertEquals(listOf(first.appId), shared().items.map { it.id })
+        api("$team/projects/second.app", "POST", expected = 204)
+        val next = publish()
+        api("apps/${next.appId}/releases/${next.id}/download", token = recipient)
+        val page = shared("?pageSize=1")
+        assertEquals(second.appId, page.items.single().id)
+        assertEquals(first.appId, shared("?pageSize=1&pageToken=${requireNotNull(page.nextPageToken)}").items.single().id)
+        // Rotating the link must not turn an organization-only viewer into a direct recipient.
+        val oldShare = api("apps/${second.appId}").json<App>().shareId
+        api("apps/${second.appId}/share-id/refresh", "POST")
+        api("app-shares/$oldShare", "POST", token = recipient, expected = 404)
+        assertTrue(api("apps/${second.appId}", token = recipient).json<App>().shareId.isEmpty())
+        api("apps/${second.appId}", "DELETE", expected = 204)
+        publish()
+        api("apps/${second.appId}", token = recipient, expected = 403)
+        api("apps/${second.appId}", "DELETE", expected = 204)
+        api(assignment, "DELETE", expected = 204)
+        assertTrue(shared().items.isEmpty())
+        api(file, token = recipient, expected = 403)
+        api(assignment, "POST", expected = 204)
+        api("$team/members/$viewer", "DELETE", expected = 204)
+        assertTrue(shared().items.isEmpty())
+        api(notification, "POST", token = recipient, expected = 404)
+        api("$release/download", token = recipient, expected = 403)
+        add(viewer)
+        val direct = api("app-shares/$share", "POST", token = recipient).json<App>()
+        assertEquals(share, direct.shareId)
+        assertTrue(direct.organizationIds.isEmpty())
+        assertEquals(direct, shared().items.single())
+        api("$team/members/$viewer", "DELETE", token = recipient, expected = 204)
+        assertEquals(share, shared().items.single().shareId)
+        add(viewer)
+        api("shared-apps/${first.appId}", "DELETE", token = recipient, expected = 204)
+        assertEquals(visible, shared().items.single())
+        val secondTeam = create("QA")
+        postJson("organizations/${secondTeam.id}/members", """{"emailOrId":"$viewer"}""")
+        api("organizations/${secondTeam.id}/projects/game", "POST", expected = 204)
+        assertEquals(listOf("QA", org.name), shared().items.single().sharedVia)
+        api("organizations/${secondTeam.id}", "DELETE", expected = 204)
+        assertEquals(visible, shared().items.single())
+        // A deleted account loses membership and the groups it owns, not another owner's group.
+        postJson("organizations", """{"name":"Personal"}""", token = outsider, expected = 200)
+        add("outsider-$uid")
+        Firebasis.organizations.removeAccount("outsider-$uid")
+        assertTrue(orgs(outsider).isEmpty())
+        assertEquals(listOf(uid, viewer), orgs(key).single().members.map { it.uid })
+        api(team, "DELETE", expected = 204)
+        assertTrue(orgs(recipient).isEmpty() && shared().items.isEmpty())
+        assertTrue(api(game).json<App>().organizationIds.isEmpty())
+        api(file, token = recipient, expected = 403)
+    }
+
+    /** Pause between project and membership reads. Neither side of the change permits access. */
+    private suspend fun checkChangingAccess(appId: String, viewer: String, change: () -> Unit) = coroutineScope {
+        val db = FirestoreClient.getFirestore()
+        val projectRead = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val visible = async(Dispatchers.IO) {
+            db.readSnapshot { tx ->
+                val ref = db.collection("projects").document(appId)
+                val project = requireNotNull(tx.get(ref).get().toObject(App::class.java))
+                projectRead.complete(Unit)
+                check(resume.await(10, TimeUnit.SECONDS)) { "Timed out waiting for roster changes" }
+                project.forViewer(viewer, null, Firebasis.organizations.forProject(tx, project))
+            }
+        }
+        try {
+            withTimeout(10_000) { projectRead.await() }
+            change()
+        } finally {
+            resume.countDown()
+        }
+        assertNull(visible.await(), "An old assignment must not combine with a new membership")
+    }
+
+    private suspend fun checkRoles(team: String, viewer: String, recipient: String, outsider: String, appId: String) {
+        val other = "outsider-$uid"
+        fun view(token: String) = api(team, token = token).json<Organization>()
+        fun add(target: String, role: String, actor: String = key, status: Int = 204) =
+            api("$team/members", "POST", """{"emailOrId":"$target","role":"$role"}""".encodeToByteArray(),
+                actor, status, "application/json")
+        fun edit(target: String, role: String, actor: String = key, status: Int = 204) =
+            api("$team/members/$target", "PATCH", """{"role":"$role"}""".encodeToByteArray(),
+                actor, status, "application/json")
+        fun leave(target: String, actor: String, status: Int = 204) =
+            api("$team/members/$target", "DELETE", token = actor, expected = status)
+        api(team, token = null, expected = 401)
+        api(team, token = outsider, expected = 404)
+        assertEquals(listOf(Owner, Member), view(key).members.map { it.role })
+        assertEquals(appId, view(recipient).projects.single().appId)
+        assertEquals("My game", view(recipient).projects.single().name)
+        assertEquals(listOf("", viewer), view(recipient).members.map { it.uid })
+        edit(viewer, "owner", recipient, 403)
+        edit(uid, "member", outsider, 403)
+        edit(other, "owner", status = 400)
+        edit(viewer, "admin", status = 400)
+        api("$team/members/$viewer", "PATCH", "{}".encodeToByteArray(), key, 400, "application/json")
+        edit(uid, "member", status = 400)
+        leave(uid, key, 400)
+        add(viewer, "owner", status = 400) // Inviting someone again must not edit their role.
+        add(other, "invalid", status = 400)
+        add(other, "owner")
+        assertEquals(2, view(outsider).ownerCount)
+        assertTrue(view(outsider).isOwner)
+        assertTrue(api("apps/$appId", token = outsider).json<App>().shareId.isBlank())
+        api("apps/$appId", "DELETE", token = outsider, expected = 403)
+        api("$team/projects/$appId", "POST", token = outsider, expected = 400)
+        edit(viewer, "owner", outsider)
+        assertTrue(view(recipient).isOwner)
+        assertEquals(3, view(recipient).ownerCount)
+        edit(other, "member", recipient)
+        assertTrue(!view(outsider).isOwner)
+        edit(viewer, "member", outsider, 403)
+        leave(other, recipient)
+        api(team, token = outsider, expected = 404)
+        // Another owner can manage the organization without gaining control of any personal release.
+        edit(uid, "member", recipient)
+        assertTrue(!view(key).isOwner)
+        assertEquals(1, view(key).ownerCount)
+        edit(uid, "owner", key, 403)
+        edit(viewer, "member", recipient, 400)
+        leave(viewer, recipient, 400)
+        assertTrue(api("apps/$appId", token = recipient).json<App>().shareId.isBlank())
+        edit(uid, "owner", recipient)
+        val contributed = listOf("game", "third").map { name ->
+            val app = upload("notes.txt" to byteArrayOf(3), token = recipient, fields = mapOf("projectId" to name))
+                .json<AppVersion>()
+            api("$team/projects/$name", "POST", token = recipient, expected = 204)
+            app.appId
+        }
+        assertEquals(3, view(key).projects.size)
+        // Both newest apps belong to the viewer. Shared must keep scanning past them.
+        val page = api("shared-apps?pageSize=1", token = recipient).json<PaginatedResponse<App>>()
+        assertEquals(appId, page.items.single().id)
+        assertEquals(contributed.toSet(), api("shared-apps").json<PaginatedResponse<App>>().items.map { it.id }.toSet())
+        api("$team/projects/${contributed.first()}", "DELETE", expected = 204)
+        api("apps/${contributed.first()}", expected = 403)
+        edit(viewer, "member", recipient)
+        assertTrue(!view(recipient).isOwner)
+        assertEquals(2, view(recipient).projects.size)
+        api("$team/projects/third", "DELETE", token = recipient, expected = 403)
+        leave(viewer, key)
+        add(viewer, "member")
+        assertEquals(appId, view(key).projects.single().appId)
+        contributed.forEach { id ->
+            api("apps/$id", expected = 403)
+            api("apps/$id", "DELETE", token = recipient, expected = 204)
+        }
+        // Co-owned organizations survive account deletion; a sole owner's organizations do not.
+        add(other, "owner")
+        Firebasis.organizations.removeAccount(other)
+        assertEquals(listOf(uid, viewer), view(key).members.map { it.uid })
+        assertEquals(1, view(key).ownerCount)
+
+        val legacy = FirestoreClient.getFirestore().collection("organizations").document()
+        legacy.create(mapOf("id" to legacy.id, "name" to "Legacy", "ownerUserId" to uid,
+            "memberIds" to listOf(viewer))).get()
+        val old = "organizations/${legacy.id}"
+        assertEquals(listOf(Owner, Member), api(old).json<Organization>().members.map { it.role })
+        assertTrue(api("organizations").json<List<Organization>>().any { it.id == legacy.id && it.isOwner })
+        api("$old/members/$viewer", "PATCH", """{"role":"owner"}""".encodeToByteArray(), key, 204, "application/json")
+        api("$old/members/$uid", "PATCH", """{"role":"member"}""".encodeToByteArray(), recipient, 204, "application/json")
+        assertTrue(!api(old).json<Organization>().isOwner)
+        assertTrue(!legacy.get().get().contains("ownerUserId"))
+        api(old, "DELETE", expected = 403)
+        api(old, "DELETE", token = recipient, expected = 204)
+
+        // Both requests start from the same two-owner roster. The transaction must serialize them.
+        val race = Firebasis.organizations.create(uid, "Concurrent changes")
+        Firebasis.organizations.addMember(race.id, uid, viewer, Owner)
+        val results = coroutineScope {
+            listOf(uid, viewer).map { actor ->
+                async(Dispatchers.IO) {
+                    try {
+                        Firebasis.organizations.changeRole(race.id, actor, actor, Member)
+                        204
+                    } catch (e: Exception) {
+                        statusForException(e).value
+                    }
+                }
+            }.awaitAll()
+        }
+        assertEquals(listOf(204, 400), results.sorted())
+        val winner = if (results.first() == 400) key else recipient
+        val finalRoster = api("organizations/${race.id}", token = winner).json<Organization>()
+        assertTrue(finalRoster.isOwner)
+        assertEquals(1, finalRoster.ownerCount)
+        api("organizations/${race.id}", "DELETE", token = winner, expected = 204)
     }
 
     private fun runAction(

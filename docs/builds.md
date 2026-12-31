@@ -76,7 +76,7 @@ fails before you get confirmation, inspect the release list before retrying.
 Use **Share project** or `https://drebin451.com/app/{shareId}` for a rolling link. Find `shareId`
 with `GET /apps/{appId}`. A release link ends in `/releases/{releaseId}` and opens that release;
 it grants access to the same project, not just one file. The public preview shows the name and icon.
-Users sign in and add the share before downloading. Retired release links no longer identify a
+Users sign in and open the share or receive access through an organization. Retired links no longer identify a
 current release. **Never distribute an API key to people downloading your app.**
 
 ```sh
@@ -93,6 +93,41 @@ curl --fail -H "X-API-Key: $DREBIN_API_KEY" "$release/download" -o Orbit.zip
 
 The ZIP is generated on demand, includes only that release, and does not consume storage quota.
 A ZIP supplied as a distribution is an ordinary file inside the download-all archive.
+
+## Organizations
+
+Organizations grant read and download access to selected projects. Use the same authentication
+as for releases. Only organization owners can change assignments, manage other people or delete a group.
+
+| Request | Result |
+| --- | --- |
+| `POST /organizations` with `{"name":"Studio"}` | Returns the organization, including its new `id`. |
+| `GET /organizations` | Lists all organizations the caller belongs to, with `isOwner`, `members` and project summaries. |
+| `GET /organizations/{id}` | Returns one organization for a participant, otherwise 404. The roster includes each display name and `role`. |
+| `POST /organizations/{id}/members` with `{"emailOrId":"<verified email or user UID>","role":"member"}` | Adds an existing user. Omitted roles default to `member`; use `owner` to grant management access. |
+| `PATCH /organizations/{id}/members/{uid}` with `{"role":"owner"}` | Sets an existing person's role to `member` or `owner` without changing their project assignments. |
+| `DELETE /organizations/{id}/members/{uid}` | Removes a person and detaches their contributed projects. Anyone may leave unless they are the last owner. |
+| `POST /organizations/{id}/projects/{projectId}` | Includes an existing project owned by the caller, using the unqualified `projectId`. |
+| `DELETE /organizations/{id}/projects/{projectId}` | Stops sharing the caller's project. Use the full `appId` to remove an existing assignment from another contributor. |
+| `DELETE /organizations/{id}` | Deletes the organization, not its projects. |
+
+The creator starts as an owner. Multiple owners are allowed; the last owner cannot be demoted
+or removed. Adding someone with a different role is rejected; use PATCH to change their role.
+Organization ownership never grants write access to another person's releases or their share token.
+
+In `members`, owners see every `uid`. Other participants see their own `uid` and an empty string
+for everyone else. This applies only to roster rows: a shared project's `appId` is
+`{ownerUserId}:{projectId}`, and project and release responses identify the contributor by
+`ownerUserId`. A member ID is an identifier, not a credential.
+
+Membership and assignment changes return 204. `GET /apps` still lists only owned projects and
+includes their `organizationIds`. `GET /shared-apps` merges direct and organization shares before
+pagination. `sharedVia` contains the viewer's organization names. For organization-only access,
+`shareId` is empty and no permanent share is created. `DELETE /shared-apps/{appId}` removes only
+a direct grant. Recreating a deleted project with the same ID does not restore any assignments.
+Notification links require current access and never create direct shares. Topic subscriptions can
+outlast access, so all release notifications omit release names and notes, even after the last
+organization is removed. Open the release to view those details.
 
 ## Owner operations
 

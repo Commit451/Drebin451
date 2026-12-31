@@ -1,6 +1,6 @@
 package com.commit451.drebin451.share
 
-/** Server notifications and clients share one URL format, using the project's revocable share ID. */
+/** Notifications and invitation links use one URL format, but only a share ID grants access. */
 object ShareLinks {
     const val HOST_NAME = "drebin451.com"
     const val BASE = "https://$HOST_NAME"

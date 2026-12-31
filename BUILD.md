@@ -124,6 +124,11 @@ RUN_LOCAL_BUILD_TESTS=true FIRESTORE_EMULATOR_HOST=127.0.0.1:18783 \
 curl -fsS "$bucket?versions" # No remaining builds, icons or delete markers on a fresh test bucket.
 ```
 
+The test also exercises organization access, including additions after joining, removal, and
+coexistence with direct links. To test adding by verified email as well as by member ID, run the
+Firebase Auth emulator for `demo-drebin451` and export `FIREBASE_AUTH_EMULATOR_HOST` with its
+loopback address (e.g. `127.0.0.1:9099`) before running Gradle.
+
 Optionally export `DREBIN_ACTION_ENTRY` pointing to a trusted local `drebin451-release/dist/index.js`
 (Node 24) and/or `DREBIN_TEST_APK` pointing to the built Drebin451 debug APK. The same test then
 exercises the compiled multi-file HTTP/2 action and/or real APK icon extraction and download. The test
@@ -132,7 +137,12 @@ creates isolated users and requires loopback addresses; discard both emulator in
 ### Release catalog and deployment
 
 Firestore stores each project at `projects/{id}` and its releases in the `releases` subcollection.
-Sharing grants live in `users/{uid}/sharedProjects` and usage in `users/{uid}.releaseStorageBytes`.
+Direct grants live in `users/{uid}/sharedProjects` and usage in `users/{uid}.releaseStorageBytes`.
+`organizations/{id}.memberIds` includes everyone; `ownerIds` is the subset who can manage the group.
+The server also reads legacy `ownerUserId` documents and converts them on the first roster write.
+Role changes and removals check the last-owner invariant in the same transaction as the write.
+Assignments live on `projects/{id}.organizationIds`; existing projects default to no assignments.
+Wait for the `organizationIds` / `updatedAt` / `id` index to be ready before using organization sharing.
 Backblaze B2 stores release files and icons under `releases/files/` and `releases/icons/`.
 Reconciliation gives staged objects an hour of grace. Firebase Storage is not required.
 

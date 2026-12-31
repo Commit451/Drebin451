@@ -21,10 +21,4 @@ class VersionNoteTest {
     fun `deleting a version note stores the blank note`() {
         assertEquals("", normalizeVersionNote("   "))
     }
-
-    @Test
-    fun `release push includes the release name and optional note`() {
-        assertEquals("1.2.3 is available\nFixed login", newVersionPushBody("1.2.3", "  Fixed login  "))
-        assertEquals("A new release is available", newVersionPushBody("", "  "))
-    }
 }
