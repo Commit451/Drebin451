@@ -62,10 +62,14 @@ dependencies {
     implementation(projects.app.shared)
 
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.work.runtime)
 
     // FCM: the FirebaseMessagingService that receives pushes lives in this module.
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+
+    testImplementation(libs.kotlin.testJunit)
+    testImplementation(libs.robolectric)
 }
 
 android {
@@ -93,6 +97,7 @@ android {
         buildConfig = true
         resValues = true
     }
+    testOptions.unitTests.isIncludeAndroidResources = true
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

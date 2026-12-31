@@ -1,55 +1,48 @@
 package com.commit451.drebin451.push
 
-import android.app.Notification
 import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.Intent
-import android.net.Uri
+import android.content.Context
 import android.os.Build
-import com.commit451.drebin451.MainActivity
-import com.commit451.drebin451.R
-import com.commit451.drebin451.share.DeepLink
-import com.commit451.drebin451.share.ShareTarget
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.workDataOf
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
-/** Release pushes are data-only. Taps use the release link format but require existing access. */
+/** Leave authenticated network reads to WorkManager, not the short-lived FCM callback. */
 class AppMessagingService : FirebaseMessagingService() {
-
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
-        val link = data[PushData.DEEP_LINK] ?: return
-        if (DeepLink.parse(link) !is ShareTarget.Release) return
-        val appId = data[PushData.APP_ID]?.takeIf { it.isNotBlank() } ?: return
-        val title = data[PushData.TITLE] ?: "New release available"
-        showNotification(link, appId, title, data[PushData.BODY].orEmpty())
+        val push = ReleasePush.parse(data[PushData.APP_ID], data[PushData.DEEP_LINK]) ?: return
+        if (!canNotifyReleases()) return
+        val viewer = push.followerId() ?: return
+        val request = OneTimeWorkRequestBuilder<ReleaseNotificationWorker>()
+            .setInputData(
+                workDataOf(
+                    PushData.APP_ID to push.appId,
+                    PushData.DEEP_LINK to push.link,
+                    VIEWER_ID to viewer,
+                ),
+            )
+            .apply {
+                // Before Android 12 expedited work would need its own foreground notification.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && message.priority == RemoteMessage.PRIORITY_HIGH) {
+                    setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                }
+            }
+            .build()
+        WorkManager.getInstance(this).enqueueUniqueWork("release:${push.appId}", ExistingWorkPolicy.REPLACE, request)
     }
+}
 
-    private fun showNotification(deepLink: String, appId: String, title: String, body: String) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink), this, MainActivity::class.java)
-            .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP }
-        // One notification per app: a newer "update available" replaces the older.
-        val id = appId.hashCode()
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            id,
-            intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+internal const val VIEWER_ID = "viewerId"
 
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, NotificationChannels.APP_UPDATES)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-        builder.setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(Notification.BigTextStyle().bigText(body))
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-
-        getSystemService(NotificationManager::class.java).notify(id, builder.build())
-    }
+internal fun Context.canNotifyReleases(): Boolean {
+    val manager = getSystemService(NotificationManager::class.java)
+    if (!manager.areNotificationsEnabled()) return false
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+    val channel = manager.getNotificationChannel(NotificationChannels.APP_UPDATES)
+    return channel?.importance != NotificationManager.IMPORTANCE_NONE
 }

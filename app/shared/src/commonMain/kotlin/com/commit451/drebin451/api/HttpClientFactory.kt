@@ -31,6 +31,9 @@ internal fun HttpClientConfig<*>.configureClient() {
     }
     install(Auth) {
         bearer {
+            // Firebase already caches ID tokens. The process-wide client must not reuse a
+            // previous account's bearer token for a background release lookup after sign-out.
+            cacheTokens = false
             loadTokens {
                 firebaseIdToken(forceRefresh = false)?.let { BearerTokens(it, "") }
             }

@@ -35,6 +35,9 @@ per side. An APK can supply the initial icon automatically; manual icon choices 
 Projects without an icon show the first letter of their display name (A–Z, case-insensitive).
 Names that start with anything else use the folder-plus icon.
 
+On Android, tap the bell on a project to follow it. Release notifications show the project name,
+release name, file count and download size. Expand to read release notes, or tap to open that release.
+
 ## Share projects with an organization
 
 1. In **Settings → Organizations**, choose **New organization** and give it a name.

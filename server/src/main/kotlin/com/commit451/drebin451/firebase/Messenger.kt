@@ -39,7 +39,7 @@ object Messenger {
 
     internal fun buildNewVersionMessage(app: App, versionId: String): Message {
         // Subscriptions can outlive every grant, including the last organization assignment.
-        // Fetch details after the tap, never send them or an invitation to the topic.
+        // Android fetches details as the signed-in viewer. Never put them or an invitation on the topic.
         val data = mapOf(
             PushData.TITLE to "Drebin451",
             PushData.BODY to "A new release is available",

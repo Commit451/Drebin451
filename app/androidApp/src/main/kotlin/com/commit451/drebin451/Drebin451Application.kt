@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.os.Build
 import com.commit451.drebin451.follow.initFollows
 import com.commit451.drebin451.push.NotificationChannels
+import com.commit451.drebin451.push.dismissRelease
 import com.commit451.drebin451.ui.initHomePreferences
 import com.commit451.drebin451.update.SelfUpdatePreferences
 
@@ -13,7 +14,7 @@ import com.commit451.drebin451.update.SelfUpdatePreferences
  * Runs on every process start — a UI launch or a cold start for the messaging service. Wires the
  * follow store to an app context, using KMP DataStore in noBackupFilesDir so local FCM topic state
  * is not restored across reinstalls, and creates the notification channel up front so it always
- * exists before [com.commit451.drebin451.push.AppMessagingService] posts a notification.
+ * exists before [com.commit451.drebin451.push.ReleaseNotificationWorker] posts a notification.
  */
 class Drebin451Application : Application() {
     internal val selfUpdatePreferences by lazy { SelfUpdatePreferences(this) }
@@ -21,7 +22,7 @@ class Drebin451Application : Application() {
     override fun onCreate() {
         super.onCreate()
         initHomePreferences(this)
-        initFollows(this)
+        initFollows(this, ::dismissRelease)
         createNotificationChannels()
     }
 

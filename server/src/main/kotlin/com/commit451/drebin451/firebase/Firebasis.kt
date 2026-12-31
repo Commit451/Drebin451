@@ -15,6 +15,7 @@ import com.commit451.drebin451.model.PlanLimits
 import com.commit451.drebin451.model.StorageBreakdown
 import com.commit451.drebin451.model.User
 import com.commit451.drebin451.model.storageBreakdownFor
+import com.commit451.drebin451.share.ShareLinks
 import com.commit451.drebin451.storage.B2ObjectStorage
 import com.commit451.drebin451.storage.StoredObject
 import com.commit451.drebin451.storage.StoredObjectInfo
@@ -649,7 +650,7 @@ object Firebasis {
      */
     suspend fun addSharedApp(shareId: String, uid: String): App? {
         if (shareId.isBlank()) return null
-        if (shareId.startsWith("follow_") && shareId.length > 24) {
+        if (ShareLinks.isFollowTarget(shareId)) {
             val query = firestore.collection(CollectionApps)
                 .whereEqualTo("instanceId", shareId.removePrefix("follow_")).limit(1)
             return firestore.readSnapshot { tx ->

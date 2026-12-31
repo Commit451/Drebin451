@@ -16,10 +16,12 @@ import kotlin.coroutines.resumeWithException
 // The followed-app set lives in KMP Preferences DataStore. FCM exposes no way to query a device's
 // topic subscriptions, so we mirror the set locally to drive the follow toggle's state.
 private var followDataStore: DataStore<Preferences>? = null
+private var dismissRelease: (String) -> Unit = {}
 
 /** Wires the follow store to an application [context]. Call once from Application.onCreate. */
-fun initFollows(context: Context) {
+fun initFollows(context: Context, onUnfollow: (String) -> Unit) {
     val appContext = context.applicationContext
+    dismissRelease = onUnfollow
     val dataStore = followDataStore ?: createAndroidFollowDataStore(appContext).also {
         followDataStore = it
     }
@@ -47,10 +49,12 @@ actual suspend fun followApp(appId: String) {
 actual suspend fun unfollowApp(appId: String) {
     FirebaseMessaging.getInstance().unsubscribeFromTopic(PushTopics.appUpdates(appId)).awaitUnit()
     FollowPreferencesStore.remove(appId)
+    dismissRelease(appId)
 }
 
 actual suspend fun unfollowAll() {
-    FollowPreferencesStore.followedAppIds().forEach { appId ->
+    val followed = FollowPreferencesStore.followedAppIds()
+    followed.forEach { appId ->
         runCatching {
             FirebaseMessaging.getInstance()
                 .unsubscribeFromTopic(PushTopics.appUpdates(appId))
@@ -58,6 +62,8 @@ actual suspend fun unfollowAll() {
         }
     }
     FollowPreferencesStore.clear()
+    // Don't leave private release notes in the notification shade for the next account.
+    followed.forEach(dismissRelease)
 }
 
 // FCM's subscribe/unsubscribe Task only completes once the background topic sync reaches Google's

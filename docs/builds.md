@@ -126,8 +126,10 @@ pagination. `sharedVia` contains the viewer's organization names. For organizati
 `shareId` is empty and no permanent share is created. `DELETE /shared-apps/{appId}` removes only
 a direct grant. Recreating a deleted project with the same ID does not restore any assignments.
 Notification links require current access and never create direct shares. Topic subscriptions can
-outlast access, so all release notifications omit release names and notes, even after the last
-organization is removed. Open the release to view those details.
+outlast access, so the FCM message contains no project label, release name, notes or invitation.
+Android fetches the project and the exact release with authenticated GETs before displaying details.
+If access has ended or the release is gone, the alert is suppressed. A temporary lookup failure
+shows only a generic alert. Tapping the alert checks access again.
 
 ## Owner operations
 
