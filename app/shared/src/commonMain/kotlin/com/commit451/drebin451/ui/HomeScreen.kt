@@ -162,7 +162,11 @@ fun HomeScreen() {
                 )
                 NavigationBarItem(
                     selected = selectedTab == HomeTab.Shared,
-                    onClick = { preferences.selectTab(HomeTab.Shared) },
+                    onClick = {
+                        preferences.selectTab(HomeTab.Shared)
+                        // Membership can change on another device while Home stays open.
+                        if (!state.loading && !state.refreshing && !state.loadingMore) vm.silentRefresh()
+                    },
                     icon = { Icon(Icons.Filled.Share, contentDescription = null) },
                     label = { Text("Shared") },
                     colors = NavigationBarItemDefaults.colors(
@@ -282,11 +286,10 @@ fun HomeScreen() {
     }
 
     sharedAppPendingDelete?.let { app ->
-        val name = app.displayName
         DrebinAlertDialog(
             onDismissRequest = { sharedAppPendingDelete = null },
             title = { Text("Remove shared project?") },
-            text = { Text("\"$name\" will be removed from your Shared tab. The owner's files won't change.") },
+            text = { Text(app.removeShareMessage()) },
             confirmButton = {
                 TextButton(onClick = {
                     sharedAppPendingDelete = null
@@ -375,7 +378,7 @@ private fun AppCard(
                 )
                 if (isShared) {
                     Text(
-                        "Shared by ${app.ownerName.ifBlank { "another user" }}",
+                        app.sharingLabel(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -395,7 +398,7 @@ private fun AppCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Box {
+            if (app.shareId.isNotBlank()) Box {
                 IconButton(onClick = { menuExpanded = true }) {
                     Icon(Icons.Default.MoreHoriz, contentDescription = "Project options")
                 }
@@ -412,7 +415,11 @@ private fun AppCard(
                     )
                     onDeleteShared?.let { delete ->
                         DropdownMenuItem(
-                            text = { Text(if (deletingShared) "Removing…" else "Remove") },
+                            text = { Text(when {
+                                deletingShared -> "Removing…"
+                                app.sharedVia.isNotEmpty() -> "Remove direct share"
+                                else -> "Remove"
+                            }) },
                             enabled = !deletingShared,
                             onClick = {
                                 menuExpanded = false
@@ -449,7 +456,7 @@ private fun EmptyState(tab: HomeTab, modifier: Modifier = Modifier) {
                     Text("No shared projects yet", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Open a Drebin share link to add one here.",
+                        "Organization projects and links you open appear here.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

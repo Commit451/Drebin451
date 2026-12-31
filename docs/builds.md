@@ -76,7 +76,7 @@ fails before you get confirmation, inspect the release list before retrying.
 Use **Share project** or `https://drebin451.com/app/{shareId}` for a rolling link. Find `shareId`
 with `GET /apps/{appId}`. A release link ends in `/releases/{releaseId}` and opens that release;
 it grants access to the same project, not just one file. The public preview shows the name and icon.
-Users sign in and add the share before downloading. Retired release links no longer identify a
+Users sign in and open the share or receive access through an organization. Retired links no longer identify a
 current release. **Never distribute an API key to people downloading your app.**
 
 ```sh
@@ -93,6 +93,29 @@ curl --fail -H "X-API-Key: $DREBIN_API_KEY" "$release/download" -o Orbit.zip
 
 The ZIP is generated on demand, includes only that release, and does not consume storage quota.
 A ZIP supplied as a distribution is an ordinary file inside the download-all archive.
+
+## Organizations
+
+Organizations grant read and download access to selected projects. Use the same authentication
+as for releases. Only the organization owner can change assignments or manage other members.
+
+| Request | Result |
+| --- | --- |
+| `POST /organizations` with `{"name":"Studio"}` | Returns the organization, including its new `id`. |
+| `GET /organizations` | Lists owned and joined organizations. Only the owner receives `members` (UID and display name). |
+| `POST /organizations/{id}/members` with `{"emailOrId":"<verified email or user UID>"}` | Adds an existing user by UID. Email lookup requires a verified Firebase address. |
+| `DELETE /organizations/{id}/members/{uid}` | Removes the member. Members can remove themselves. |
+| `POST /organizations/{id}/projects/{projectId}` | Includes an existing project owned by the caller, using the unqualified `projectId`. |
+| `DELETE /organizations/{id}/projects/{projectId}` | Stops sharing that project with this organization. |
+| `DELETE /organizations/{id}` | Deletes the organization, not its projects. |
+
+Membership and assignment changes return 204. `GET /apps` still lists only owned projects and
+includes their `organizationIds`. `GET /shared-apps` merges direct and organization shares before
+pagination. `sharedVia` contains the viewer's organization names. For organization-only access,
+`shareId` is empty and no permanent share is created. `DELETE /shared-apps/{appId}` removes only
+a direct grant. Recreating a deleted project with the same ID does not restore any assignments.
+Notification links require current access and never create direct shares. Topic notifications for
+organization projects omit release names and notes; open the release to view those details.
 
 ## Owner operations
 

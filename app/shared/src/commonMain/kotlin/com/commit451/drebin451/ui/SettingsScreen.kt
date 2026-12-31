@@ -62,6 +62,7 @@ import com.commit451.drebin451.navigation.AboutRoute
 import com.commit451.drebin451.navigation.ApiKeysRoute
 import com.commit451.drebin451.navigation.LocalAppNavigator
 import com.commit451.drebin451.navigation.LoginRoute
+import com.commit451.drebin451.navigation.OrganizationsRoute
 import com.commit451.drebin451.navigation.StorageUsageRoute
 import com.commit451.drebin451.navigation.SubscriptionRoute
 import com.commit451.drebin451.update.LocalSelfUpdateSettings
@@ -169,6 +170,12 @@ internal fun SettingsScreen() {
                     modifier = Modifier.clickable { navigator.push(SubscriptionRoute) },
                 )
                 user?.let { signedInUser ->
+                    ListItem(
+                        headlineContent = { Text("Organizations") },
+                        supportingContent = { Text("Manage members and shared projects") },
+                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                        modifier = Modifier.clickable { navigator.push(OrganizationsRoute) },
+                    )
                     ListItem(
                         headlineContent = { Text("Storage usage") },
                         supportingContent = { Text(signedInUser.storageUsageSummary()) },
@@ -351,7 +358,7 @@ internal fun com.commit451.drebin451.model.User.accountSummary(): String = email
 
 internal fun deleteAccountConfirmationText(email: String): String {
     val account = email.trim().takeIf { it.isNotBlank() }?.let { "\"$it\"" } ?: "this account"
-    return "This permanently deletes $account, every project and upload you own, your API keys, " +
+    return "This permanently deletes $account, your organizations, every project and upload you own, your API keys, " +
             "and your list of shared projects. Any active Pro subscription will also be canceled. " +
             "This can't be undone."
 }

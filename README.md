@@ -35,6 +35,22 @@ per side. An APK can supply the initial icon automatically; manual icon choices 
 Projects without an icon show the first letter of their display name (A–Z, case-insensitive).
 Names that start with anything else use the folder-plus icon.
 
+## Share projects with an organization
+
+1. In **Settings → Organizations**, choose **New organization** and give it a name.
+2. Expand the organization and check the projects you want to share. Only projects you own
+   are available. A project can be shared with more than one organization.
+3. Choose **Add member** and enter an existing user's verified email address or the member ID
+   they can copy from **Settings → Organizations**. No invitation email is sent.
+
+Members see these projects in **Shared** on the next refresh, including projects you add later.
+They can view all releases and download files, but can't publish, edit, delete or generate share
+links through membership. Ownership and storage usage stay with you.
+
+Uncheck a project, remove a member, or delete the organization to end access through it. Members
+can also leave. Direct link access and other memberships still apply; the same project appears
+only once. Deleting an organization never deletes projects or releases.
+
 ## Keep one rolling release with GitHub Actions
 
 Create an API key in Settings and save it as an Actions secret named `DREBIN_API_KEY`.

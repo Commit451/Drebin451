@@ -140,6 +140,7 @@ object Firebasis {
     }
 
     private val firestore: Firestore by lazy { FirestoreClient.getFirestore() }
+    internal val organizations by lazy { OrganizationStore(firestore) }
 
     fun initialize() {
         log.info("🔥 Initializing Firebase")
@@ -518,8 +519,8 @@ object Firebasis {
     }
 
     /**
-     * The caller's own apps — most-recently-updated first. Shared apps live in each user's
-     * `users/{uid}/sharedProjects` subcollection and are listed separately.
+     * The caller's own apps — most-recently-updated first. Neither direct nor organization
+     * shares transfer ownership or count towards this account's storage.
      */
     suspend fun listApps(
         uid: String,
@@ -541,22 +542,26 @@ object Firebasis {
         return paginated(apps, limit) { app -> app.updatedAt to app.id }
     }
 
-    /** Apps this user explicitly added by opening a random public share URL. */
+    /** Merge direct and organization grants before pagination. Never create a direct grant here. */
     suspend fun listSharedApps(
         uid: String,
         pageSize: Int? = null,
         pageToken: String? = null
     ): PaginatedResponse<App> {
         val limit = sanitizePageSize(pageSize)
-        val apps = sharedAppsCollection(uid)
-            .get()
-            .await()
-            .documents
-            .mapNotNull { document ->
-                val app = getApp(document.getString("appId") ?: return@mapNotNull null)
-                app?.takeIf { it.instanceId.isNotBlank() && it.instanceId == document.getString("instanceId") }
-            }
-            .filterNot { app -> app.ownerUserId == uid }
+        val direct = sharedAppsCollection(uid).get().await().documents.associate { it.id to it.getString("instanceId") }
+        val memberships = organizations.memberships(uid)
+        val linked = firestore.readDocuments(direct.keys.map(::appDocument)).mapNotNull { it.toObject(App::class.java) }
+        // Each ordered query contributes at most the next page plus one lookahead row.
+        val inherited = memberships.keys.chunked(10).flatMap { ids ->
+            firestore.collection(CollectionApps).whereArrayContainsAny("organizationIds", ids)
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .orderBy("id", Query.Direction.ASCENDING)
+                .withCursor(pageToken).limit(limit + 1).get().await().documents.map { it.toObject(App::class.java) }
+        }
+        val apps = (inherited + linked).distinctBy { it.id }
+            .filterNot { it.ownerUserId == uid }
+            .mapNotNull { it.forViewer(uid, direct[it.id], memberships) }
             .sortedWith(
                 compareByDescending<App> { it.updatedAt }
                     .thenBy { it.id },
@@ -596,15 +601,29 @@ object Firebasis {
         }.await()
     }
 
-    suspend fun canAccessApp(uid: String, app: App): Boolean =
-        app.ownerUserId == uid || (app.instanceId.isNotBlank() &&
-            sharedAppDocument(uid, app.id).get().await().getString("instanceId") == app.instanceId)
+    internal suspend fun appForViewer(uid: String, app: App): App? {
+        if (app.ownerUserId == uid) return app
+        val instance = sharedAppDocument(uid, app.id).get().await().getString("instanceId")
+        return app.forViewer(uid, instance, organizations.forProject(app))
+    }
+
+    suspend fun canAccessApp(uid: String, app: App): Boolean = appForViewer(uid, app) != null
+
+    // Android routes notification taps through the same endpoint as shares. This longer
+    // namespace cannot collide with a 24-character share token and grants no access.
+    internal fun followTarget(app: App): String = "follow_${app.instanceId}"
 
     /**
      * Adds the app behind [shareId] to [uid]'s Shared collection. Owners do not get a redundant
      * shared row; re-opening a link is idempotent and bumps the row timestamp.
      */
     suspend fun addSharedApp(shareId: String, uid: String): App? {
+        if (shareId.startsWith("follow_") && shareId.length > 24) {
+            val app = firestore.collection(CollectionApps)
+                .whereEqualTo("instanceId", shareId.removePrefix("follow_"))
+                .limit(1).get().await().documents.firstOrNull()?.toObject(App::class.java) ?: return null
+            return appForViewer(uid, app)
+        }
         val app = getAppByShareId(shareId) ?: return null
         if (app.ownerUserId == uid) return app
         val now = System.currentTimeMillis()
@@ -620,7 +639,7 @@ object Firebasis {
                 ),
             )
             .await()
-        return app
+        return app.forViewer(uid, app.instanceId, organizations.forProject(app))
     }
 
     /** Removes [appId] from [uid]'s Shared collection. The owner's app and uploads are untouched. */
@@ -676,6 +695,7 @@ object Firebasis {
             }
         }
 
+        organizations.removeAccount(uid)
         val deletedSharedReferences = deleteSharedAppReferencesForOwner(uid)
         val deletedOwnSharedApps = deleteOwnSharedApps(uid)
         val deletedApiKeys = deleteApiKeysForOwner(uid)

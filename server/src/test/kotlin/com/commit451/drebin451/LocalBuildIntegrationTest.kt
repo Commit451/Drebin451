@@ -7,6 +7,7 @@ import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.AppSharePreview
 import com.commit451.drebin451.model.RenameProjectRequest
+import com.commit451.drebin451.model.Organization
 import com.commit451.drebin451.model.PaginatedResponse
 import com.commit451.drebin451.model.PlanLimits
 import com.commit451.drebin451.model.StorageStatus
@@ -16,6 +17,8 @@ import com.google.auth.oauth2.AccessToken
 import com.google.auth.oauth2.GoogleCredentials
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.UserRecord
 import com.google.firebase.cloud.FirestoreClient
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
@@ -146,6 +149,7 @@ class LocalBuildIntegrationTest {
                 api(url, token = recipient, expected = 403)
                 api(url, token = null, expected = 401)
             }
+            checkOrganizations(first, recipient, share)
             api("app-shares/$share", "POST", token = recipient)
             val response = api(single, token = recipient)
             assertContentEquals(mac.second, response.body())
@@ -308,6 +312,129 @@ class LocalBuildIntegrationTest {
             firebase.delete()
             http.close()
         }
+    }
+
+    private suspend fun checkOrganizations(first: AppVersion, recipient: String, share: String) {
+        val viewer = "viewer-$uid"
+        val outsider = createKey("outsider-$uid")
+        val game = "apps/${first.appId}"
+        val release = "$game/releases/${first.id}"
+        val file = "$release/files/${first.files.first().id}/download"
+        fun postJson(path: String, json: String, token: String = key, expected: Int = 204) =
+            api(path, "POST", json.encodeToByteArray(), token, expected, "application/json")
+        fun create(name: String) = postJson("organizations", """{"name":"$name"}""", expected = 200).json<Organization>()
+        fun shared(query: String = "") = api("shared-apps$query", token = recipient).json<PaginatedResponse<App>>()
+        fun orgs(token: String) = api("organizations", token = token).json<List<Organization>>()
+        api("organizations", token = null, expected = 401)
+        postJson("organizations", """{"name":" "}""", expected = 400)
+        postJson("organizations", """{"name":"Team","memberIds":["$viewer"]}""", expected = 400)
+        val org = create(" Test Team ")
+        assertTrue(org.isOwner)
+        assertEquals("Test Team", org.name)
+        val team = "organizations/${org.id}"
+        val assignment = "$team/projects/game"
+        fun add(value: String, expected: Int = 204, token: String = key) =
+            postJson("$team/members", """{"emailOrId":"$value"}""", token, expected)
+        api(assignment, "POST", expected = 204)
+        api(assignment, "POST", expected = 204)
+        assertEquals(listOf(org.id), api(game).json<App>().organizationIds)
+        assertTrue(shared().items.isEmpty())
+        add(uid, 400)
+        add("unknown-$uid", 400)
+        add("not/a/uid", 400)
+        add("invalid@", 400)
+        api("$team/projects/unknown", "POST", expected = 404)
+        // Optional Firebase Auth emulator: verify that a claimed but unverified address grants nothing.
+        System.getenv("FIREBASE_AUTH_EMULATOR_HOST")?.let { host ->
+            check(host.matches(Regex("127\\.0\\.0\\.1:[0-9]+")))
+            val auth = FirebaseAuth.getInstance()
+            val email = "$viewer@example.invalid"
+            add(email, 400)
+            auth.createUser(UserRecord.CreateRequest().setUid(viewer).setEmail(email).setEmailVerified(false))
+            add(email, 400)
+            assertTrue(shared().items.isEmpty())
+            auth.updateUser(UserRecord.UpdateRequest(viewer).setEmailVerified(true))
+            add(email)
+            assertEquals(first.appId, shared().items.single().id)
+            api("$team/members/$viewer", "DELETE", expected = 204)
+            auth.deleteUser(viewer)
+        }
+        add(viewer)
+        add(viewer)
+        assertEquals(viewer, orgs(key).single().members.single().uid)
+        assertEquals(listOf(org.copy(isOwner = false)), orgs(recipient))
+        assertTrue(orgs(outsider).isEmpty())
+        assertTrue(api("apps", token = recipient).json<PaginatedResponse<App>>().items.isEmpty())
+        assertTrue(api("shared-apps").json<PaginatedResponse<App>>().items.isEmpty())
+        val visible = shared().items.single()
+        assertEquals(listOf(org.name), visible.sharedVia)
+        assertTrue(visible.shareId.isEmpty() && visible.organizationIds.isEmpty())
+        assertEquals(visible, api(game, token = recipient).json<App>())
+        val notification = "app-shares/${Firebasis.followTarget(requireNotNull(Firebasis.getApp(first.appId)))}"
+        assertEquals(visible, api(notification, "POST", token = recipient).json<App>())
+        api(notification, "POST", token = outsider, expected = 404)
+        api("$game/releases", token = recipient)
+        api(release, token = recipient)
+        api("$release/note", token = recipient)
+        api(file, token = recipient)
+        api("$release/download", token = recipient)
+        api(file, token = outsider, expected = 403)
+        api(game, "DELETE", token = recipient, expected = 403)
+        api("$release/note", "DELETE", token = recipient, expected = 403)
+        api("$game/share-id/refresh", "POST", token = recipient, expected = 403)
+        api(assignment, "POST", token = recipient, expected = 403)
+        api(assignment, "DELETE", token = recipient, expected = 403)
+        add("outsider-$uid", 403, recipient)
+        api("$team/members/$viewer", "DELETE", token = outsider, expected = 403)
+        api(team, "DELETE", token = recipient, expected = 403)
+        // Assign a project after joining and publish again. Pagination must not duplicate overlapping grants.
+        fun publish() = upload("readme.txt" to byteArrayOf(1), fields = mapOf("projectId" to "second.app")).json<AppVersion>()
+        val second = publish()
+        assertEquals(listOf(first.appId), shared().items.map { it.id })
+        api("$team/projects/second.app", "POST", expected = 204)
+        val next = publish()
+        api("apps/${next.appId}/releases/${next.id}/download", token = recipient)
+        val page = shared("?pageSize=1")
+        assertEquals(second.appId, page.items.single().id)
+        assertEquals(first.appId, shared("?pageSize=1&pageToken=${requireNotNull(page.nextPageToken)}").items.single().id)
+        api("apps/${second.appId}", "DELETE", expected = 204)
+        publish()
+        api("apps/${second.appId}", token = recipient, expected = 403)
+        api("apps/${second.appId}", "DELETE", expected = 204)
+        api(assignment, "DELETE", expected = 204)
+        assertTrue(shared().items.isEmpty())
+        api(file, token = recipient, expected = 403)
+        api(assignment, "POST", expected = 204)
+        api("$team/members/$viewer", "DELETE", expected = 204)
+        assertTrue(shared().items.isEmpty())
+        api(notification, "POST", token = recipient, expected = 404)
+        api("$release/download", token = recipient, expected = 403)
+        add(viewer)
+        val direct = api("app-shares/$share", "POST", token = recipient).json<App>()
+        assertEquals(share, direct.shareId)
+        assertTrue(direct.organizationIds.isEmpty())
+        assertEquals(direct, shared().items.single())
+        api("$team/members/$viewer", "DELETE", token = recipient, expected = 204)
+        assertEquals(share, shared().items.single().shareId)
+        add(viewer)
+        api("shared-apps/${first.appId}", "DELETE", token = recipient, expected = 204)
+        assertEquals(visible, shared().items.single())
+        val secondTeam = create("QA")
+        postJson("organizations/${secondTeam.id}/members", """{"emailOrId":"$viewer"}""")
+        api("organizations/${secondTeam.id}/projects/game", "POST", expected = 204)
+        assertEquals(listOf("QA", org.name), shared().items.single().sharedVia)
+        api("organizations/${secondTeam.id}", "DELETE", expected = 204)
+        assertEquals(visible, shared().items.single())
+        // A deleted account loses membership and the groups it owns, not another owner's group.
+        postJson("organizations", """{"name":"Personal"}""", token = outsider, expected = 200)
+        add("outsider-$uid")
+        Firebasis.organizations.removeAccount("outsider-$uid")
+        assertTrue(orgs(outsider).isEmpty())
+        assertEquals(viewer, orgs(key).single().members.single().uid)
+        api(team, "DELETE", expected = 204)
+        assertTrue(orgs(recipient).isEmpty() && shared().items.isEmpty())
+        assertTrue(api(game).json<App>().organizationIds.isEmpty())
+        api(file, token = recipient, expected = 403)
     }
 
     private fun runAction(

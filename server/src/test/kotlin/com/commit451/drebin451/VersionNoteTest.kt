@@ -23,6 +23,11 @@ class VersionNoteTest {
     }
 
     @Test
+    fun `organization release details are not broadcast to a device topic`() {
+        assertEquals("A new release is available", newVersionPushBody("Secret", "Team only", organizationShared = true))
+    }
+
+    @Test
     fun `release push includes the release name and optional note`() {
         assertEquals("1.2.3 is available\nFixed login", newVersionPushBody("1.2.3", "  Fixed login  "))
         assertEquals("A new release is available", newVersionPushBody("", "  "))

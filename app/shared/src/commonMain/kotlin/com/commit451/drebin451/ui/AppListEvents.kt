@@ -36,7 +36,7 @@ internal suspend fun observeAppListChanges(
             when (change) {
                 AppListEvents.Refresh, is AppListEvents.ReleaseChanged -> state
                 is AppListEvents.SharedAppRemoved -> state.copy(
-                    sharedApps = state.sharedApps.filterNot { it.id == change.appId },
+                    sharedApps = state.sharedApps.withoutDirectShare(change.appId),
                 )
                 is AppListEvents.ProjectChanged -> state.copy(
                     apps = state.apps.map { if (it.id == change.project.id) change.project else it },

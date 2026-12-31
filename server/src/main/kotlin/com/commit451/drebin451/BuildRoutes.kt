@@ -35,8 +35,10 @@ internal fun notifyFollowers(publication: Publication) {
     Messenger.sendNewVersion(
         appId = app.id,
         title = app.label.ifBlank { app.projectId },
-        body = newVersionPushBody(version.versionName, version.note),
-        deepLink = ShareLinks.releaseUrl(app.shareId, version.id),
+        body = newVersionPushBody(version.versionName, version.note, organizationShared = app.organizationIds.isNotEmpty()),
+        // Following is a device preference, not an access grant. Never put a permanent
+        // invitation in a topic that former organization members may still receive.
+        deepLink = ShareLinks.releaseUrl(Firebasis.followTarget(app), version.id),
     )
 }
 

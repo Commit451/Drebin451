@@ -16,7 +16,7 @@ class SettingsScreenTest {
     @Test
     fun deleteAccountConfirmationNamesTheSignedInEmail() {
         assertEquals(
-            "This permanently deletes \"jawn@example.com\", every project and upload you own, your API keys, " +
+            "This permanently deletes \"jawn@example.com\", your organizations, every project and upload you own, your API keys, " +
                     "and your list of shared projects. Any active Pro subscription will also be canceled. " +
                     "This can't be undone.",
             deleteAccountConfirmationText(" jawn@example.com "),
@@ -26,7 +26,7 @@ class SettingsScreenTest {
     @Test
     fun deleteAccountConfirmationFallsBackWhenEmailIsBlank() {
         assertEquals(
-            "This permanently deletes this account, every project and upload you own, your API keys, " +
+            "This permanently deletes this account, your organizations, every project and upload you own, your API keys, " +
                     "and your list of shared projects. Any active Pro subscription will also be canceled. " +
                     "This can't be undone.",
             deleteAccountConfirmationText("   "),

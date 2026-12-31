@@ -15,7 +15,7 @@ data class App(
     val latestVersionName: String = "",
     val versionCount: Int = 0,
     val imageUrl: String = "",
-    /** Public share token; unlike an app ID it is unguessable and rotatable. */
+    /** Public share token. Empty for viewers with organization access only. */
     @Required val shareId: String = "",
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
@@ -24,4 +24,8 @@ data class App(
     @Transient val iconStoragePath: String = "",
     /** An explicit removal must not be undone by automatic icon extraction. */
     @Transient val iconRemoved: Boolean = false,
+    /** Owner-managed assignments on this project instance. Never returned to other users. */
+    val organizationIds: List<String> = emptyList(),
+    /** Viewer-specific organization names, not other organizations that have access. */
+    val sharedVia: List<String> = emptyList(),
 )
