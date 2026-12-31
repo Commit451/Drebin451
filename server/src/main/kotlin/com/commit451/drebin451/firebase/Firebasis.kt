@@ -552,16 +552,32 @@ object Firebasis {
         val direct = sharedAppsCollection(uid).get().await().documents.associate { it.id to it.getString("instanceId") }
         val memberships = organizations.memberships(uid)
         val linked = firestore.readDocuments(direct.keys.map(::appDocument)).mapNotNull { it.toObject(App::class.java) }
-        // Each ordered query contributes at most the next page plus one lookahead row.
-        val inherited = memberships.keys.chunked(10).flatMap { ids ->
-            firestore.collection(CollectionApps).whereArrayContainsAny("organizationIds", ids)
+        // Another owner can contribute projects to the same organization. Our own projects
+        // sort alongside theirs but belong in Yours, so do not let them exhaust a Shared page.
+        val sharedGroups = memberships.values.filter { it.memberIds.size > 1 }.map { it.id }
+        val inherited = sharedGroups.chunked(10).flatMap { ids ->
+            val query = firestore.collection(CollectionApps).whereArrayContainsAny("organizationIds", ids)
                 .orderBy("updatedAt", Query.Direction.DESCENDING)
                 .orderBy("id", Query.Direction.ASCENDING)
-                .withCursor(pageToken).limit(limit + 1).get().await().documents.map { it.toObject(App::class.java) }
+                .limit(limit + 1)
+            val visible = mutableListOf<App>()
+            var page = query.withCursor(pageToken)
+            while (visible.size <= limit) {
+                val docs = page.get().await().documents
+                for (doc in docs) {
+                    val app = doc.toObject(App::class.java)
+                    if (app.ownerUserId == uid) continue
+                    app.forViewer(uid, direct[app.id], memberships)?.let(visible::add)
+                }
+                if (docs.size <= limit) break
+                page = query.startAfter(docs.last())
+            }
+            visible
         }
-        val apps = (inherited + linked).distinctBy { it.id }
+        val directApps = linked
             .filterNot { it.ownerUserId == uid }
             .mapNotNull { it.forViewer(uid, direct[it.id], memberships) }
+        val apps = (inherited + directApps).distinctBy { it.id }
             .sortedWith(
                 compareByDescending<App> { it.updatedAt }
                     .thenBy { it.id },

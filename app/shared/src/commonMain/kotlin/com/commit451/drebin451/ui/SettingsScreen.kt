@@ -172,7 +172,7 @@ internal fun SettingsScreen() {
                 user?.let { signedInUser ->
                     ListItem(
                         headlineContent = { Text("Organizations") },
-                        supportingContent = { Text("Manage members and shared projects") },
+                        supportingContent = { Text("Manage members, roles and shared projects") },
                         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                         modifier = Modifier.clickable { navigator.push(OrganizationsRoute) },
                     )
@@ -358,7 +358,7 @@ internal fun com.commit451.drebin451.model.User.accountSummary(): String = email
 
 internal fun deleteAccountConfirmationText(email: String): String {
     val account = email.trim().takeIf { it.isNotBlank() }?.let { "\"$it\"" } ?: "this account"
-    return "This permanently deletes $account, your organizations, every project and upload you own, your API keys, " +
+    return "This permanently deletes $account, organizations where you’re the only owner, every project and upload you own, your API keys, " +
             "and your list of shared projects. Any active Pro subscription will also be canceled. " +
             "This can't be undone."
 }

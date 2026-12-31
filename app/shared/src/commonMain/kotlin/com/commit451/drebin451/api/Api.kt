@@ -17,10 +17,12 @@ import com.commit451.drebin451.model.BatchDeleteVersionsRequest
 import com.commit451.drebin451.model.BatchDeleteVersionsResponse
 import com.commit451.drebin451.model.BillingPrice
 import com.commit451.drebin451.model.BillingSession
+import com.commit451.drebin451.model.ChangeOrganizationRoleRequest
 import com.commit451.drebin451.model.Config
 import com.commit451.drebin451.model.CreateApiKeyRequest
 import com.commit451.drebin451.model.CreateOrganizationRequest
 import com.commit451.drebin451.model.Organization
+import com.commit451.drebin451.model.OrganizationRole
 import com.commit451.drebin451.model.PaginatedResponse
 import com.commit451.drebin451.model.PasswordResetRequest
 import com.commit451.drebin451.model.ReleaseFile
@@ -165,10 +167,17 @@ object Api {
         client.delete("$baseUrl/organizations/$id").throwIfError()
     }
 
-    suspend fun addOrganizationMember(id: String, emailOrId: String) {
+    suspend fun addOrganizationMember(id: String, emailOrId: String, role: OrganizationRole) {
         client.post("$baseUrl/organizations/$id/members") {
             contentType(ContentType.Application.Json)
-            setBody(AddOrganizationMemberRequest(emailOrId))
+            setBody(AddOrganizationMemberRequest(emailOrId, role))
+        }.throwIfError()
+    }
+
+    suspend fun changeOrganizationRole(id: String, uid: String, role: OrganizationRole) {
+        client.patch("$baseUrl/organizations/$id/members/$uid") {
+            contentType(ContentType.Application.Json)
+            setBody(ChangeOrganizationRoleRequest(role))
         }.throwIfError()
     }
 

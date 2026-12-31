@@ -38,18 +38,24 @@ Names that start with anything else use the folder-plus icon.
 ## Share projects with an organization
 
 1. In **Settings → Organizations**, choose **New organization** and give it a name.
-2. Expand the organization and check the projects you want to share. Only projects you own
-   are available. A project can be shared with more than one organization.
-3. Choose **Add member** and enter an existing user's verified email address or the member ID
-   they can copy from **Settings → Organizations**. No invitation email is sent.
+2. Expand the organization to see its people, roles and projects. Check any of your projects
+   you want to share. A project can be shared with more than one organization.
+3. Choose **Add member**, enter an existing user's verified email address or the member ID
+   they can copy from **Settings → Organizations**, and select a role. Access starts immediately;
+   no invitation email is sent.
 
-Members see these projects in **Shared** on the next refresh, including projects you add later.
-They can view all releases and download files, but can't publish, edit, delete or generate share
-links through membership. Ownership and storage usage stay with you.
+- **Member** (default): See who's in the organization and view and download all shared releases.
+- **Owner**: Also add or remove people, change roles, share their own projects, remove project
+  assignments and delete the organization. Multiple people can be owners.
 
-Uncheck a project, remove a member, or delete the organization to end access through it. Members
-can also leave. Direct link access and other memberships still apply; the same project appears
-only once. Deleting an organization never deletes projects or releases.
+Use **Edit role** beside a person's name to change their role. The last owner must make someone
+else an owner before stepping down or leaving. Changing a role keeps existing project assignments.
+Removing someone or leaving also stops sharing that person's projects with the organization.
+
+Projects appear in **Shared** on refresh, including projects added later. Your own projects stay
+in **Yours**. Neither role transfers a project's ownership, billing, or publishing permissions.
+Removing an organization grant doesn't affect direct links or other memberships. Deleting an
+organization never deletes projects or releases.
 
 ## Keep one rolling release with GitHub Actions
 

@@ -3,6 +3,7 @@ package com.commit451.drebin451
 import com.commit451.drebin451.firebase.Firebasis
 import com.commit451.drebin451.firebase.requireUser
 import com.commit451.drebin451.model.AddOrganizationMemberRequest
+import com.commit451.drebin451.model.ChangeOrganizationRoleRequest
 import com.commit451.drebin451.model.CreateOrganizationRequest
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -13,6 +14,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.utils.io.readBuffer
@@ -38,6 +40,10 @@ internal fun Route.organizationRoutes() {
             val auth = requireUser() ?: return@get
             call.respond(Firebasis.organizations.list(auth.uid))
         }
+        get("/{id}") {
+            val auth = requireUser() ?: return@get
+            call.respond(Firebasis.organizations.view(requireNotNull(call.parameters["id"]), auth.uid))
+        }
         post {
             val auth = requireUser() ?: return@post
             val request = call.organizationRequest<CreateOrganizationRequest>()
@@ -51,7 +57,15 @@ internal fun Route.organizationRoutes() {
         post("/{id}/members") {
             val auth = requireUser() ?: return@post
             val request = call.organizationRequest<AddOrganizationMemberRequest>()
-            Firebasis.organizations.addMember(requireNotNull(call.parameters["id"]), auth.uid, request.emailOrId)
+            Firebasis.organizations.addMember(requireNotNull(call.parameters["id"]), auth.uid, request.emailOrId, request.role)
+            call.respond(HttpStatusCode.NoContent)
+        }
+        patch("/{id}/members/{uid}") {
+            val auth = requireUser() ?: return@patch
+            val request = call.organizationRequest<ChangeOrganizationRoleRequest>()
+            Firebasis.organizations.changeRole(
+                requireNotNull(call.parameters["id"]), auth.uid, requireNotNull(call.parameters["uid"]), request.role,
+            )
             call.respond(HttpStatusCode.NoContent)
         }
         delete("/{id}/members/{uid}") {

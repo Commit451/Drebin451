@@ -138,7 +138,9 @@ creates isolated users and requires loopback addresses; discard both emulator in
 
 Firestore stores each project at `projects/{id}` and its releases in the `releases` subcollection.
 Direct grants live in `users/{uid}/sharedProjects` and usage in `users/{uid}.releaseStorageBytes`.
-Organization membership lives in `organizations/{id}.memberIds` with a separate `ownerUserId`.
+`organizations/{id}.memberIds` includes everyone; `ownerIds` is the subset who can manage the group.
+The server also reads legacy `ownerUserId` documents and converts them on the first roster write.
+Role changes and removals check the last-owner invariant in the same transaction as the write.
 Assignments live on `projects/{id}.organizationIds`; existing projects default to no assignments.
 Wait for the `organizationIds` / `updatedAt` / `id` index to be ready before using organization sharing.
 Backblaze B2 stores release files and icons under `releases/files/` and `releases/icons/`.

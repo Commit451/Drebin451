@@ -97,17 +97,23 @@ A ZIP supplied as a distribution is an ordinary file inside the download-all arc
 ## Organizations
 
 Organizations grant read and download access to selected projects. Use the same authentication
-as for releases. Only the organization owner can change assignments or manage other members.
+as for releases. Only organization owners can change assignments, manage other people or delete a group.
 
 | Request | Result |
 | --- | --- |
 | `POST /organizations` with `{"name":"Studio"}` | Returns the organization, including its new `id`. |
-| `GET /organizations` | Lists owned and joined organizations. Only the owner receives `members` (UID and display name). |
-| `POST /organizations/{id}/members` with `{"emailOrId":"<verified email or user UID>"}` | Adds an existing user by UID. Email lookup requires a verified Firebase address. |
-| `DELETE /organizations/{id}/members/{uid}` | Removes the member. Members can remove themselves. |
+| `GET /organizations` | Lists all organizations the caller belongs to, with `isOwner`, `members` and project summaries. |
+| `GET /organizations/{id}` | Returns one organization for a participant, otherwise 404. The roster includes each display name and `role`; only owners see other people's member IDs. |
+| `POST /organizations/{id}/members` with `{"emailOrId":"<verified email or user UID>","role":"member"}` | Adds an existing user. Omitted roles default to `member`; use `owner` to grant management access. |
+| `PATCH /organizations/{id}/members/{uid}` with `{"role":"owner"}` | Sets an existing person's role to `member` or `owner` without changing their project assignments. |
+| `DELETE /organizations/{id}/members/{uid}` | Removes a person and detaches their contributed projects. Anyone may leave unless they are the last owner. |
 | `POST /organizations/{id}/projects/{projectId}` | Includes an existing project owned by the caller, using the unqualified `projectId`. |
-| `DELETE /organizations/{id}/projects/{projectId}` | Stops sharing that project with this organization. |
+| `DELETE /organizations/{id}/projects/{projectId}` | Stops sharing the caller's project. Use the full `appId` to remove an existing assignment from another contributor. |
 | `DELETE /organizations/{id}` | Deletes the organization, not its projects. |
+
+The creator starts as an owner. Multiple owners are allowed; the last owner cannot be demoted
+or removed. Adding someone with a different role is rejected; use PATCH to change their role.
+Organization ownership never grants write access to another person's releases or their share token.
 
 Membership and assignment changes return 204. `GET /apps` still lists only owned projects and
 includes their `organizationIds`. `GET /shared-apps` merges direct and organization shares before

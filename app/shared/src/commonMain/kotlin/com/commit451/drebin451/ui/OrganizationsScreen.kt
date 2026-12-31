@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -50,18 +51,19 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.commit451.drebin451.auth.UserManager
 import com.commit451.drebin451.model.BuildFiles
 import com.commit451.drebin451.model.Organization
+import com.commit451.drebin451.model.OrganizationMember
+import com.commit451.drebin451.model.OrganizationRole
+import com.commit451.drebin451.navigation.AppDetailRoute
 import com.commit451.drebin451.navigation.LocalAppNavigator
 import kotlinx.coroutines.launch
 
-private enum class Input(val label: String) {
-    Name("Organization name"), Member("Verified email or member ID"),
-}
+private data class MemberEditor(val org: Organization, val person: OrganizationMember?)
 
 private data class OrganizationPrompt(
     val title: String,
     val description: String,
     val confirm: String,
-    val field: Input? = null,
+    val creating: Boolean = false,
     val submit: (String) -> Unit,
 )
 
@@ -75,6 +77,7 @@ internal fun OrganizationsScreen(vm: OrganizationsViewModel = viewModel { Organi
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf<OrganizationPrompt?>(null) }
+    var editor by remember { mutableStateOf<MemberEditor?>(null) }
     LaunchedEffect(state.error) { state.error?.let { snackbar.showSnackbar(it) } }
     DrebinGradientScaffold(
         contentUnderlapsNavigationBar = false,
@@ -100,7 +103,7 @@ internal fun OrganizationsScreen(vm: OrganizationsViewModel = viewModel { Organi
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
-                    Text("Members can view and download every project you add. Their Shared tab updates on refresh.")
+                    Text("Open an organization to see its people, roles and shared projects.")
                 }
                 user?.uid?.let { uid ->
                     item {
@@ -122,7 +125,7 @@ internal fun OrganizationsScreen(vm: OrganizationsViewModel = viewModel { Organi
                         onClick = {
                             prompt = OrganizationPrompt(
                                 "New organization", "You can choose projects and add members after creating it.",
-                                "Create", Input.Name, vm::create,
+                                "Create", creating = true, submit = vm::create,
                             )
                         },
                     ) { Text("New organization") }
@@ -134,12 +137,10 @@ internal fun OrganizationsScreen(vm: OrganizationsViewModel = viewModel { Organi
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(org.name, style = MaterialTheme.typography.titleMedium)
+                                    val role = if (org.isOwner) "Owner" else "Member"
+                                    val count = if (org.members.size == 1) "1 person" else "${org.members.size} people"
                                     Text(
-                                        when {
-                                            !org.isOwner -> "Member · View and download"
-                                            org.members.size == 1 -> "Owner · 1 member"
-                                            else -> "Owner · ${org.members.size} members"
-                                        },
+                                        "$role · $count",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
@@ -149,23 +150,31 @@ internal fun OrganizationsScreen(vm: OrganizationsViewModel = viewModel { Organi
                         }
                     }
                     if (expanded) {
-                        if (org.isOwner) ownerControls(org, state, vm) { prompt = it }
+                        val uid = user?.uid
+                        roster(org, uid, state.busy, vm, edit = { editor = MemberEditor(org, it) }) { prompt = it }
+                        projects(org, state, vm) { prompt = it }
                         item {
-                            val action = if (org.isOwner) "Delete" else "Leave"
-                            val explanation = if (org.isOwner) {
-                                "Members lose access through this organization. Your projects, files and direct shares stay intact."
-                            } else {
-                                "You'll lose access through this organization. Direct shares and other memberships won't change."
+                            Column {
+                                if (!org.isOwner || org.ownerCount > 1) {
+                                    TextButton(enabled = !state.busy && uid != null, onClick = {
+                                        if (uid == null) return@TextButton
+                                        prompt = OrganizationPrompt(
+                                            "Leave ${org.name}?",
+                                            "You'll lose access through this organization and stop sharing your projects with it. " +
+                                                "Other memberships and direct shares won't change.", "Leave",
+                                        ) { vm.removeMember(org.id, uid) }
+                                    }) { Text("Leave organization") }
+                                }
+                                if (org.isOwner) {
+                                    TextButton(enabled = !state.busy, onClick = {
+                                        prompt = OrganizationPrompt(
+                                            "Delete ${org.name}?",
+                                            "Everyone loses access through this organization. Projects, files and direct shares stay intact.",
+                                            "Delete",
+                                        ) { vm.delete(org.id) }
+                                    }) { Text("Delete organization", color = MaterialTheme.colorScheme.error) }
+                                }
                             }
-                            TextButton(
-                                enabled = !state.busy && user != null,
-                                onClick = {
-                                    val uid = user?.uid ?: return@TextButton
-                                    prompt = OrganizationPrompt("$action ${org.name}?", explanation, action) {
-                                        if (org.isOwner) vm.delete(org.id) else vm.removeMember(org.id, uid)
-                                    }
-                                },
-                            ) { Text("$action organization", color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
@@ -174,43 +183,105 @@ internal fun OrganizationsScreen(vm: OrganizationsViewModel = viewModel { Organi
         }
     }
     prompt?.let { OrganizationDialog(it) { prompt = null } }
+    editor?.let { current ->
+        OrganizationMemberDialog(
+            organizationName = current.org.name,
+            member = current.person,
+            editingSelf = current.person != null && current.person.uid == user?.uid,
+            onDismiss = { editor = null },
+        ) { target, role ->
+            editor = null
+            if (current.person == null) vm.addMember(current.org.id, target, role)
+            else vm.changeRole(current.org.id, target, role)
+        }
+    }
 }
 
-private fun LazyListScope.ownerControls(
+private fun LazyListScope.roster(
+    org: Organization,
+    uid: String?,
+    busy: Boolean,
+    vm: OrganizationsViewModel,
+    edit: (OrganizationMember?) -> Unit,
+    ask: (OrganizationPrompt) -> Unit,
+) {
+    item {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("People (${org.members.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (org.isOwner) {
+                TextButton(enabled = !busy, onClick = { edit(null) }) { Text("Add member") }
+            }
+        }
+    }
+    val owners = org.ownerCount
+    // Member views omit other people's IDs, so use the roster position for those rows.
+    itemsIndexed(org.members, key = { index, _ -> "person:${org.id}:$index" }) { _, person ->
+        val self = person.uid == uid
+        val onlyOwner = person.role == OrganizationRole.Owner && owners == 1
+        val name = person.displayName.ifBlank { person.uid.ifBlank { "Unnamed user" } }
+        DrebinGradientCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(if (self) "$name (you)" else name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(person.role.title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                if (org.isOwner && !self && person.uid.isNotBlank()) {
+                    Text(person.uid, style = MaterialTheme.typography.bodySmall)
+                }
+                if (org.isOwner && onlyOwner) {
+                    Text("Make someone else an owner before stepping down.", style = MaterialTheme.typography.bodySmall)
+                } else if (org.isOwner && uid != null) {
+                    Row {
+                        TextButton(enabled = !busy, onClick = { edit(person) }) { Text("Edit role") }
+                        if (!self) {
+                            TextButton(enabled = !busy, onClick = {
+                                ask(OrganizationPrompt(
+                                    "Remove $name?", "They'll lose access through ${org.name} and stop sharing their projects " +
+                                        "with it. Direct shares and other memberships won't change.", "Remove",
+                                ) { vm.removeMember(org.id, person.uid) })
+                            }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.projects(
     org: Organization,
     state: OrganizationsState,
     vm: OrganizationsViewModel,
     ask: (OrganizationPrompt) -> Unit,
 ) {
+    val mine = if (org.isOwner) state.projects.mapTo(mutableSetOf()) { it.id } else emptySet()
     item {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Members", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(enabled = !state.busy, onClick = {
-                ask(OrganizationPrompt(
-                    "Add to ${org.name}",
-                    "Use their verified Drebin451 email or the member ID in Settings → Organizations. " +
-                        "They'll have access to all current and future projects in this organization.",
-                    "Add member", Input.Member,
-                ) { vm.addMember(org.id, it) })
-            }) { Text("Add member") }
-        }
+        Text("Shared projects (${org.projects.size})", style = MaterialTheme.typography.titleMedium)
+        if (org.projects.isEmpty()) Text("No projects shared yet.", style = MaterialTheme.typography.bodySmall)
     }
-    items(org.members, key = { "member:${org.id}:${it.uid}" }) { member ->
+    items(org.projects.filterNot { it.appId in mine }, key = { "shared:${org.id}:${it.appId}" }) { project ->
+        val navigator = LocalAppNavigator.current
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(member.displayName.ifBlank { "Member" })
-                Text(member.uid, style = MaterialTheme.typography.bodySmall)
+                Text(project.name)
+                if (project.ownerName.isNotBlank()) Text(project.ownerName, style = MaterialTheme.typography.bodySmall)
             }
             TextButton(enabled = !state.busy, onClick = {
-                ask(OrganizationPrompt(
-                    "Remove member?", "${member.displayName.ifBlank { member.uid }} will lose access through ${org.name}. " +
-                        "Other memberships and direct shares won't change.", "Remove",
-                ) { vm.removeMember(org.id, member.uid) })
-            }) { Text("Remove") }
+                vm.openProject(project.appId) { navigator.push(AppDetailRoute(it)) }
+            }) { Text("Open") }
+            if (org.isOwner) {
+                TextButton(enabled = !state.busy, onClick = {
+                    ask(OrganizationPrompt(
+                        "Remove ${project.name} from ${org.name}?",
+                        "This ends access through the organization without deleting the project or its files.", "Remove",
+                    ) { vm.assign(org.id, project.appId, false) })
+                }) { Text("Remove") }
+            }
         }
     }
+    if (!org.isOwner) return
     item {
-        Text("Projects (${state.projects.count { org.id in it.organizationIds }})", style = MaterialTheme.typography.titleMedium)
+        Text("Your projects", style = MaterialTheme.typography.titleSmall)
         Text(
             if (state.projects.isEmpty()) "Publish a release first to add a project."
             else "Only checked projects are shared with this organization.",
@@ -228,7 +299,7 @@ private fun LazyListScope.ownerControls(
                     ask(OrganizationPrompt(
                         if (add) "Share ${app.displayName} with ${org.name}?" else "Remove ${app.displayName} from ${org.name}?",
                         message, if (add) "Share" else "Remove",
-                    ) { vm.assign(org.id, app, add) })
+                    ) { vm.assign(org.id, app.projectId, add) })
                 },
             ).padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -247,21 +318,17 @@ private fun LazyListScope.ownerControls(
 @Composable
 private fun OrganizationDialog(prompt: OrganizationPrompt, dismiss: () -> Unit) {
     var value by remember(prompt) { mutableStateOf("") }
-    val valid = when (prompt.field) {
-        Input.Name -> value.isNotBlank() && BuildFiles.isValidLabel(value.trim())
-        Input.Member -> value.isNotBlank()
-        null -> true
-    }
+    val valid = !prompt.creating || (value.isNotBlank() && BuildFiles.isValidLabel(value.trim()))
     DrebinAlertDialog(
         onDismissRequest = dismiss,
         title = { Text(prompt.title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(prompt.description)
-                prompt.field?.let { field ->
+                if (prompt.creating) {
                     OutlinedTextField(
                         value = value, onValueChange = { value = it }, singleLine = true,
-                        label = { Text(field.label) }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Organization name") }, modifier = Modifier.fillMaxWidth(),
                         isError = value.isNotBlank() && !valid,
                     )
                 }

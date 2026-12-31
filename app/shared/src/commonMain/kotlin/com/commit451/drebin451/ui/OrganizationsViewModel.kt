@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.commit451.drebin451.api.Api
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.Organization
+import com.commit451.drebin451.model.OrganizationRole
 import com.commit451.drebin451.model.PaginatedResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,8 @@ internal suspend fun organizationProjects(fetch: suspend (String?) -> PaginatedR
 internal class OrganizationsViewModel(
     private val fetchOrganizations: suspend () -> List<Organization> = Api::organizations,
     private val fetchProjects: suspend (String?) -> PaginatedResponse<App> = { Api.apps(pageToken = it, pageSize = 50) },
+    private val addPerson: suspend (String, String, OrganizationRole) -> Unit = Api::addOrganizationMember,
+    private val setRole: suspend (String, String, OrganizationRole) -> Unit = Api::changeOrganizationRole,
 ) : ViewModel() {
     private val _state = MutableStateFlow(OrganizationsState())
     val state = _state.asStateFlow()
@@ -53,8 +56,13 @@ internal class OrganizationsViewModel(
         reload()
     }
 
-    fun addMember(id: String, emailOrId: String) = runRequest {
-        Api.addOrganizationMember(id, emailOrId.trim())
+    fun addMember(id: String, emailOrId: String, role: OrganizationRole) = runRequest {
+        addPerson(id, emailOrId.trim(), role)
+        reload(refreshProjects = false)
+    }
+
+    fun changeRole(id: String, uid: String, role: OrganizationRole) = runRequest {
+        setRole(id, uid, role)
         reload(refreshProjects = false)
     }
 
@@ -64,16 +72,14 @@ internal class OrganizationsViewModel(
         reload(refreshProjects = false)
     }
 
-    fun assign(id: String, project: App, assigned: Boolean) = runRequest {
-        Api.assignOrganizationProject(id, project.projectId, assigned)
-        _state.update { state ->
-            state.copy(projects = state.projects.map { app ->
-                if (app.id != project.id) app else app.copy(
-                    organizationIds = if (assigned) (app.organizationIds + id).distinct() else app.organizationIds - id,
-                )
-            })
-        }
+    fun assign(id: String, projectId: String, assigned: Boolean) = runRequest {
+        Api.assignOrganizationProject(id, projectId, assigned)
         AppListEvents.notifyChanged()
+        reload()
+    }
+
+    fun openProject(appId: String, open: (App) -> Unit) = runRequest {
+        open(Api.app(appId))
     }
 
     fun delete(id: String) = runRequest {
@@ -86,7 +92,7 @@ internal class OrganizationsViewModel(
         val orgs = fetchOrganizations()
         val projects = when {
             orgs.none { it.isOwner } -> emptyList()
-            !refreshProjects -> _state.value.projects
+            !refreshProjects && _state.value.organizations.any { it.isOwner } -> _state.value.projects
             else -> organizationProjects(fetchProjects)
         }
         _state.update { state ->
