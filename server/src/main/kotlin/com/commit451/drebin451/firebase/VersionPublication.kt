@@ -17,7 +17,7 @@ internal sealed class UploadPolicy(val acknowledgement: String) {
 
 internal class BuildNotFound : RuntimeException("Release or file not found in this project.")
 internal class ProjectNotFound : RuntimeException("Project not found.")
-internal class ProjectForbidden : RuntimeException("Only the project owner may make changes.")
+internal class ProjectForbidden(message: String = "Only the project owner may make changes.") : RuntimeException(message)
 internal class InvalidRelease(message: String) : IllegalArgumentException(message)
 
 internal data class ProjectIcon(val url: String, val path: String)

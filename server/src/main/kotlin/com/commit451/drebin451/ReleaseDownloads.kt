@@ -2,14 +2,12 @@ package com.commit451.drebin451
 
 import com.commit451.drebin451.firebase.BuildNotFound
 import com.commit451.drebin451.firebase.Firebasis
-import com.commit451.drebin451.firebase.ProjectNotFound
 import com.commit451.drebin451.firebase.requireUser
 import com.commit451.drebin451.firebase.validateFiles
 import com.commit451.drebin451.model.AppVersion
 import com.commit451.drebin451.model.ReleaseFile
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
@@ -60,12 +58,7 @@ internal fun Route.releaseFileRoutes() {
 private suspend fun RoutingContext.accessibleRelease(): AppVersion? {
     val auth = requireUser() ?: return null
     val appId = requireNotNull(call.parameters["appId"])
-    val app = Firebasis.getApp(appId) ?: throw ProjectNotFound()
-    if (!Firebasis.canAccessApp(auth.uid, app)) {
-        call.respond(HttpStatusCode.Forbidden)
-        return null
-    }
-    return Firebasis.getVersion(appId, requireNotNull(call.parameters["releaseId"])) ?: throw BuildNotFound()
+    return Firebasis.versionForViewer(auth.uid, appId, requireNotNull(call.parameters["releaseId"]))
 }
 
 private suspend fun ReleaseFile.verifySize() {

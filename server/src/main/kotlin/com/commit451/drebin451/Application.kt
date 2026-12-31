@@ -113,13 +113,6 @@ internal fun normalizedBatchVersionIds(versionIds: List<String>): List<String> {
     return normalized.distinct()
 }
 
-internal fun newVersionPushBody(versionName: String, note: String, organizationShared: Boolean = false): String {
-    if (organizationShared) return "A new release is available"
-    val base = "${versionName.ifBlank { "A new release" }} is available"
-    val normalizedNote = normalizeVersionNote(note)
-    return if (normalizedNote.isBlank()) base else "$base\n$normalizedNote"
-}
-
 internal fun appIconUrl(
     publicBaseUrl: String,
     prefix: String,
@@ -396,13 +389,7 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
         get("/$prefix/apps/{id}") {
             val auth = requireUser() ?: return@get
             val id = call.parameters["id"] ?: throw IllegalArgumentException("Missing id")
-            when (val app = Firebasis.getApp(id)) {
-                null -> call.respond(HttpStatusCode.NotFound)
-                else -> when (val visible = Firebasis.appForViewer(auth.uid, app)) {
-                    null -> call.respond(HttpStatusCode.Forbidden)
-                    else -> call.respond(visible)
-                }
-            }
+            call.respond(Firebasis.appForViewer(auth.uid, id))
         }
 
         patch("/$prefix/apps/{id}") {
@@ -429,66 +416,32 @@ internal fun Application.configureApi(notify: (Publication) -> Unit) {
             }
         }
 
-        // A project's releases, newest publication first, paged 10 at a time by default (auth).
+        // Project, grants and release data are read together, before returning anything to the caller.
         get("/$prefix/apps/{id}/releases") {
             val auth = requireUser() ?: return@get
-            val id = call.parameters["id"] ?: throw IllegalArgumentException("Missing id")
-            when (val app = Firebasis.getApp(id)) {
-                null -> call.respond(HttpStatusCode.NotFound)
-                else -> if (!Firebasis.canAccessApp(auth.uid, app)) {
-                    call.respond(HttpStatusCode.Forbidden)
-                } else {
-                    call.respond(
-                        Firebasis.listVersions(
-                            appId = id,
-                            pageSize = call.pageSize(),
-                            pageToken = call.pageToken(),
-                        ),
-                    )
-                }
-            }
+            call.respond(
+                Firebasis.listVersions(
+                    uid = auth.uid,
+                    appId = requireNotNull(call.parameters["id"]),
+                    pageSize = call.pageSize(),
+                    pageToken = call.pageToken(),
+                ),
+            )
         }
 
-        // Single release/version detail (owner, direct share or organization).
         get("/$prefix/apps/{appId}/releases/{versionId}") {
             val auth = requireUser() ?: return@get
-            val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
-            val versionId =
-                call.parameters["versionId"] ?: throw IllegalArgumentException("Missing versionId")
-            val app = Firebasis.getApp(appId) ?: run {
-                call.respond(HttpStatusCode.NotFound)
-                return@get
-            }
-            if (!Firebasis.canAccessApp(auth.uid, app)) {
-                call.respond(HttpStatusCode.Forbidden)
-                return@get
-            }
-            when (val version = Firebasis.getVersion(appId, versionId)) {
-                null -> call.respond(HttpStatusCode.NotFound)
-                else -> call.respond(version)
-            }
+            val appId = requireNotNull(call.parameters["appId"])
+            val versionId = requireNotNull(call.parameters["versionId"])
+            call.respond(Firebasis.versionForViewer(auth.uid, appId, versionId))
         }
 
-        // Fetch only the note for a specific uploaded version. The full version list already includes
-        // this field; this small endpoint is for automation that wants just the note.
         get("/$prefix/apps/{appId}/releases/{versionId}/note") {
             val auth = requireUser() ?: return@get
-            val appId = call.parameters["appId"] ?: throw IllegalArgumentException("Missing appId")
-            val versionId =
-                call.parameters["versionId"] ?: throw IllegalArgumentException("Missing versionId")
-            val app = Firebasis.getApp(appId)
-            if (app == null) {
-                call.respond(HttpStatusCode.NotFound)
-                return@get
-            }
-            if (!Firebasis.canAccessApp(auth.uid, app)) {
-                call.respond(HttpStatusCode.Forbidden)
-                return@get
-            }
-            when (val version = Firebasis.getVersion(appId, versionId)) {
-                null -> call.respond(HttpStatusCode.NotFound)
-                else -> call.respond(VersionNote(version.note))
-            }
+            val appId = requireNotNull(call.parameters["appId"])
+            val versionId = requireNotNull(call.parameters["versionId"])
+            val version = Firebasis.versionForViewer(auth.uid, appId, versionId)
+            call.respond(VersionNote(version.note))
         }
 
         // Edit the free-text note on a version (owner only). This deliberately leaves updatedAt and

@@ -532,7 +532,7 @@ object Firebasis {
             .whereEqualTo("ownerUserId", uid)
             .orderBy("updatedAt", Query.Direction.DESCENDING)
             .orderBy("id", Query.Direction.ASCENDING)
-            .withCursor(pageToken)
+            .withCursor(pageToken?.let(::decodePageToken))
             .limit(limit + 1)
 
         val apps = query.get()
@@ -549,9 +549,14 @@ object Firebasis {
         pageToken: String? = null
     ): PaginatedResponse<App> {
         val limit = sanitizePageSize(pageSize)
-        val direct = sharedAppsCollection(uid).get().await().documents.associate { it.id to it.getString("instanceId") }
-        val memberships = organizations.memberships(uid)
-        val linked = firestore.readDocuments(direct.keys.map(::appDocument)).mapNotNull { it.toObject(App::class.java) }
+        val cursor = pageToken?.let(::decodePageToken)
+        return firestore.readSnapshot { tx -> tx.sharedPage(uid, limit, cursor) }
+    }
+
+    private fun Transaction.sharedPage(uid: String, limit: Int, cursor: PageCursor?): PaginatedResponse<App> {
+        val direct = get(sharedAppsCollection(uid)).get().documents.associate { it.id to it.getString("instanceId") }
+        val memberships = organizations.memberships(this, uid)
+        val linked = readDocuments(direct.keys.map(::appDocument)).mapNotNull { it.toObject(App::class.java) }
         // Another owner can contribute projects to the same organization. Our own projects
         // sort alongside theirs but belong in Yours, so do not let them exhaust a Shared page.
         val sharedGroups = memberships.values.filter { it.memberIds.size > 1 }.map { it.id }
@@ -561,9 +566,9 @@ object Firebasis {
                 .orderBy("id", Query.Direction.ASCENDING)
                 .limit(limit + 1)
             val visible = mutableListOf<App>()
-            var page = query.withCursor(pageToken)
+            var page = query.withCursor(cursor)
             while (visible.size <= limit) {
-                val docs = page.get().await().documents
+                val docs = get(page).get().documents
                 for (doc in docs) {
                     val app = doc.toObject(App::class.java)
                     if (app.ownerUserId == uid) continue
@@ -582,7 +587,7 @@ object Firebasis {
                 compareByDescending<App> { it.updatedAt }
                     .thenBy { it.id },
             )
-        return paginated(apps.afterCursor(pageToken), limit) { app -> app.updatedAt to app.id }
+        return paginated(apps.afterCursor(cursor), limit) { app -> app.updatedAt to app.id }
     }
 
     suspend fun getApp(appId: String): App? {
@@ -590,14 +595,12 @@ object Firebasis {
         return if (snapshot.exists()) snapshot.toObject(App::class.java) else null
     }
 
+    private fun byShareId(shareId: String) =
+        firestore.collection(CollectionApps).whereEqualTo("shareId", shareId).limit(1)
+
     suspend fun getAppByShareId(shareId: String): App? {
         if (shareId.isBlank()) return null
-        val snapshot = firestore.collection(CollectionApps)
-            .whereEqualTo("shareId", shareId)
-            .limit(1)
-            .get()
-            .await()
-        return snapshot.documents.firstOrNull()?.toObject(App::class.java)
+        return byShareId(shareId).get().await().documents.firstOrNull()?.toObject(App::class.java)
     }
 
     /**
@@ -617,13 +620,24 @@ object Firebasis {
         }.await()
     }
 
-    internal suspend fun appForViewer(uid: String, app: App): App? {
+    private fun Transaction.visibleApp(uid: String, app: App): App? {
         if (app.ownerUserId == uid) return app
-        val instance = sharedAppDocument(uid, app.id).get().await().getString("instanceId")
-        return app.forViewer(uid, instance, organizations.forProject(app))
+        val instance = get(sharedAppDocument(uid, app.id)).get().getString("instanceId")
+        return app.forViewer(uid, instance, organizations.forProject(this, app))
     }
 
-    suspend fun canAccessApp(uid: String, app: App): Boolean = appForViewer(uid, app) != null
+    // Accept only an ID: an App loaded before the transaction could have an assignment that
+    // ended before this viewer joined. Read the release in the same snapshot as the grants.
+    private suspend fun <T> readProject(uid: String, appId: String, read: (Transaction, App) -> T): T {
+        val ref = appDocument(appId)
+        return firestore.readSnapshot { tx ->
+            val app = tx.get(ref).get().toObject(App::class.java) ?: throw ProjectNotFound()
+            val visible = tx.visibleApp(uid, app) ?: throw ProjectForbidden("You don't have access to this project.")
+            read(tx, visible)
+        }
+    }
+
+    internal suspend fun appForViewer(uid: String, appId: String): App = readProject(uid, appId) { _, app -> app }
 
     // Android routes notification taps through the same endpoint as shares. This longer
     // namespace cannot collide with a 24-character share token and grants no access.
@@ -634,17 +648,26 @@ object Firebasis {
      * shared row; re-opening a link is idempotent and bumps the row timestamp.
      */
     suspend fun addSharedApp(shareId: String, uid: String): App? {
+        if (shareId.isBlank()) return null
         if (shareId.startsWith("follow_") && shareId.length > 24) {
-            val app = firestore.collection(CollectionApps)
-                .whereEqualTo("instanceId", shareId.removePrefix("follow_"))
-                .limit(1).get().await().documents.firstOrNull()?.toObject(App::class.java) ?: return null
-            return appForViewer(uid, app)
+            val query = firestore.collection(CollectionApps)
+                .whereEqualTo("instanceId", shareId.removePrefix("follow_")).limit(1)
+            return firestore.readSnapshot { tx ->
+                val app = tx.get(query).get().documents.firstOrNull()?.toObject(App::class.java)
+                    ?: return@readSnapshot null
+                tx.visibleApp(uid, app)
+            }
         }
-        val app = getAppByShareId(shareId) ?: return null
-        if (app.ownerUserId == uid) return app
-        val now = System.currentTimeMillis()
-        sharedAppDocument(uid, app.id)
-            .set(
+        // Token resolution and the grant must agree even if the owner rotates the link.
+        return firestore.runTransaction { tx ->
+            val app = tx.get(byShareId(shareId)).get().documents.firstOrNull()?.toObject(App::class.java)
+                ?: return@runTransaction null
+            if (app.ownerUserId == uid) return@runTransaction app
+            val visible = app.forViewer(uid, app.instanceId, organizations.forProject(tx, app))
+                ?: return@runTransaction null
+            val now = System.currentTimeMillis()
+            tx.set(
+                sharedAppDocument(uid, app.id),
                 mapOf(
                     "id" to app.id,
                     "appId" to app.id,
@@ -654,8 +677,8 @@ object Firebasis {
                     "updatedAt" to now,
                 ),
             )
-            .await()
-        return app.forViewer(uid, app.instanceId, organizations.forProject(app))
+            visible
+        }.await()
     }
 
     /** Removes [appId] from [uid]'s Shared collection. The owner's app and uploads are untouched. */
@@ -814,6 +837,7 @@ object Firebasis {
 
     /** Newest publication first. Editing an older release must not change its sort order. */
     suspend fun listVersions(
+        uid: String,
         appId: String,
         pageSize: Int? = null,
         pageToken: String? = null,
@@ -822,14 +846,20 @@ object Firebasis {
         val query = versionsCollection(appId)
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .orderBy("id", Query.Direction.ASCENDING)
-            .withCursor(pageToken)
+            .withCursor(pageToken?.let(::decodePageToken))
             .limit(limit + 1)
 
-        val versions = query.get()
-            .await()
-            .documents
-            .mapNotNull { it.toObject(AppVersion::class.java) }
+        val versions = readProject(uid, appId) { tx, _ ->
+            tx.get(query).get().documents.map { it.toObject(AppVersion::class.java) }
+        }
         return paginated(versions, limit) { version -> version.versionCursor() }
+    }
+
+    internal suspend fun versionForViewer(uid: String, appId: String, versionId: String): AppVersion {
+        val ref = versionDocument(appId, versionId)
+        return readProject(uid, appId) { tx, _ ->
+            tx.get(ref).get().toObject(AppVersion::class.java) ?: throw BuildNotFound()
+        }
     }
 
     suspend fun getVersion(appId: String, versionId: String): AppVersion? {
@@ -1010,13 +1040,11 @@ object Firebasis {
     private fun sanitizePageSize(pageSize: Int?): Int =
         pageSize?.coerceIn(1, MaxPageSize) ?: DefaultPageSize
 
-    private fun Query.withCursor(pageToken: String?): Query {
-        val cursor = pageToken?.let(::decodePageToken) ?: return this
-        return startAfter(cursor.updatedAt, cursor.id)
-    }
+    private fun Query.withCursor(cursor: PageCursor?): Query =
+        if (cursor == null) this else startAfter(cursor.updatedAt, cursor.id)
 
-    private fun List<App>.afterCursor(pageToken: String?): List<App> {
-        val cursor = pageToken?.let(::decodePageToken) ?: return this
+    private fun List<App>.afterCursor(cursor: PageCursor?): List<App> {
+        if (cursor == null) return this
         return dropWhile { app ->
             app.updatedAt > cursor.updatedAt || (app.updatedAt == cursor.updatedAt && app.id <= cursor.id)
         }

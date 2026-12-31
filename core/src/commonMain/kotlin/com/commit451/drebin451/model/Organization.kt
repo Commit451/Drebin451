@@ -21,7 +21,7 @@ data class Organization(
     val ownerCount: Int get() = members.count { it.role == OrganizationRole.Owner }
 }
 
-/** Other people's member IDs are only needed by owners for roster changes. */
+/** Non-owners see a blank uid for other roster entries. Project IDs still identify contributors. */
 @Serializable
 data class OrganizationMember(
     val uid: String,

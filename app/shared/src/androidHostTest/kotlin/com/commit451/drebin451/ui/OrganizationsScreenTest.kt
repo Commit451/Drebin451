@@ -131,6 +131,8 @@ class OrganizationsScreenTest {
             val promoted = waitFor("Leave organization")
             assertTrue("Member" !in promoted && "Morgan" in promoted)
             assertEquals(2, vm.state.value.organizations.single { it.id == org.id }.ownerCount)
+            // The new co-owner unshares Orbit while this owner is editing the roster.
+            org = org.copy(projects = emptyList())
             click(promoted.getValue("Add member"))
             val add = waitFor("Add to Studio", dialog = true)
             assertTrue(add.getValue("Member").config[SemanticsProperties.Selected])
@@ -139,6 +141,11 @@ class OrganizationsScreenTest {
             click(add.getValue("Owner"))
             click(waitFor("Add owner", dialog = true).getValue("Add owner"))
             assertEquals(listOf(Triple(org.id, "someone", Owner)), additions)
+            val refreshed = waitFor("Shared projects (0)")
+            assertEquals(
+                ToggleableState.Off, refreshed.getValue("Orbit").config[SemanticsProperties.ToggleableState],
+                "The picker should agree with the refreshed organization after a co-owner removes a project",
+            )
             val member = expand(joined.name, joined.id, "Starlight")
             assertTrue("Leave organization" in member)
             assertTrue(member.keys.containsAll(listOf("Jordan", "Starlight", "Open", "Member", "Owner")))

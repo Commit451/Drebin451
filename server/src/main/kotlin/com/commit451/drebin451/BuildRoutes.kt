@@ -12,7 +12,6 @@ import com.commit451.drebin451.firebase.StorageQuotaExceededException
 import com.commit451.drebin451.firebase.UploadPolicy
 import com.commit451.drebin451.firebase.acceptsLauncherIcon
 import com.commit451.drebin451.firebase.requireUploader
-import com.commit451.drebin451.share.ShareLinks
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -31,15 +30,7 @@ internal tailrec fun Throwable.publicationRejection(): Throwable? = when (this) 
 }
 
 internal fun notifyFollowers(publication: Publication) {
-    val (app, version) = publication
-    Messenger.sendNewVersion(
-        appId = app.id,
-        title = app.label.ifBlank { app.projectId },
-        body = newVersionPushBody(version.versionName, version.note, organizationShared = app.organizationIds.isNotEmpty()),
-        // Following is a device preference, not an access grant. Never put a permanent
-        // invitation in a topic that former organization members may still receive.
-        deepLink = ShareLinks.releaseUrl(Firebasis.followTarget(app), version.id),
-    )
+    Messenger.sendNewVersion(publication.app, publication.version.id)
 }
 
 private val iconLog = LoggerFactory.getLogger("Drebin451.upload")

@@ -103,7 +103,7 @@ as for releases. Only organization owners can change assignments, manage other p
 | --- | --- |
 | `POST /organizations` with `{"name":"Studio"}` | Returns the organization, including its new `id`. |
 | `GET /organizations` | Lists all organizations the caller belongs to, with `isOwner`, `members` and project summaries. |
-| `GET /organizations/{id}` | Returns one organization for a participant, otherwise 404. The roster includes each display name and `role`; only owners see other people's member IDs. |
+| `GET /organizations/{id}` | Returns one organization for a participant, otherwise 404. The roster includes each display name and `role`. |
 | `POST /organizations/{id}/members` with `{"emailOrId":"<verified email or user UID>","role":"member"}` | Adds an existing user. Omitted roles default to `member`; use `owner` to grant management access. |
 | `PATCH /organizations/{id}/members/{uid}` with `{"role":"owner"}` | Sets an existing person's role to `member` or `owner` without changing their project assignments. |
 | `DELETE /organizations/{id}/members/{uid}` | Removes a person and detaches their contributed projects. Anyone may leave unless they are the last owner. |
@@ -115,13 +115,19 @@ The creator starts as an owner. Multiple owners are allowed; the last owner cann
 or removed. Adding someone with a different role is rejected; use PATCH to change their role.
 Organization ownership never grants write access to another person's releases or their share token.
 
+In `members`, owners see every `uid`. Other participants see their own `uid` and an empty string
+for everyone else. This applies only to roster rows: a shared project's `appId` is
+`{ownerUserId}:{projectId}`, and project and release responses identify the contributor by
+`ownerUserId`. A member ID is an identifier, not a credential.
+
 Membership and assignment changes return 204. `GET /apps` still lists only owned projects and
 includes their `organizationIds`. `GET /shared-apps` merges direct and organization shares before
 pagination. `sharedVia` contains the viewer's organization names. For organization-only access,
 `shareId` is empty and no permanent share is created. `DELETE /shared-apps/{appId}` removes only
 a direct grant. Recreating a deleted project with the same ID does not restore any assignments.
-Notification links require current access and never create direct shares. Topic notifications for
-organization projects omit release names and notes; open the release to view those details.
+Notification links require current access and never create direct shares. Topic subscriptions can
+outlast access, so all release notifications omit release names and notes, even after the last
+organization is removed. Open the release to view those details.
 
 ## Owner operations
 

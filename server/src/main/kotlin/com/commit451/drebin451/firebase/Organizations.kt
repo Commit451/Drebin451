@@ -78,9 +78,6 @@ internal fun App.forViewer(
     return copy(organizationIds = emptyList(), sharedVia = sources, shareId = if (direct) shareId else "")
 }
 
-internal suspend fun Firestore.readDocuments(refs: Collection<DocumentReference>): List<DocumentSnapshot> =
-    refs.distinct().chunked(100).flatMap { getAll(*it.toTypedArray()).await() }
-
 private const val MEMBER_NOT_FOUND = "Use an existing member ID or a verified Drebin451 email address."
 private val organizationIdPattern = Regex("[A-Za-z0-9]{20}")
 private val memberIdPattern = Regex("[A-Za-z0-9_-]{1,128}")
@@ -117,30 +114,35 @@ internal class OrganizationStore(private val db: Firestore) {
         Filter.or(Filter.arrayContains("memberIds", uid), Filter.equalTo("ownerUserId", uid)),
     )
 
-    suspend fun memberships(uid: String): Map<String, OrganizationRecord> =
-        joined(uid).get().await().documents.map { it.record() }.filter { uid in it.memberIds }.associateBy { it.id }
+    fun memberships(tx: Transaction, uid: String): Map<String, OrganizationRecord> =
+        tx.get(joined(uid)).get().documents.map { it.record() }.filter { uid in it.memberIds }.associateBy { it.id }
 
-    suspend fun forProject(app: App): Map<String, OrganizationRecord> =
-        db.readDocuments(app.organizationIds.map(::organization)).filter { it.exists() }.associate { it.id to it.record() }
+    fun forProject(tx: Transaction, app: App): Map<String, OrganizationRecord> =
+        tx.readDocuments(app.organizationIds.map(::organization)).filter { it.exists() }.associate { it.id to it.record() }
 
-    suspend fun list(uid: String): List<Organization> = describe(memberships(uid).values, uid)
+    suspend fun list(uid: String): List<Organization> = db.readSnapshot { tx ->
+        describe(tx, memberships(tx, uid).values, uid)
+    }
 
     suspend fun view(id: String, uid: String): Organization {
-        val org = organization(id).get().await().record()
-        if (uid !in org.memberIds) throw OrganizationNotFound()
-        return describe(listOf(org), uid).single()
+        val ref = organization(id)
+        return db.readSnapshot { tx ->
+            val org = tx.get(ref).get().record()
+            if (uid !in org.memberIds) throw OrganizationNotFound()
+            describe(tx, listOf(org), uid).single()
+        }
     }
 
     /** Project summaries never contain a share token, even when the viewer is an org owner. */
-    private suspend fun describe(groups: Collection<OrganizationRecord>, uid: String): List<Organization> {
+    private fun describe(tx: Transaction, groups: Collection<OrganizationRecord>, uid: String): List<Organization> {
         val ids = groups.flatMap { it.memberIds }.distinct()
-        val names = db.readDocuments(ids.map { users.document(it) }).associate { it.id to it.getString("displayName") }
+        val names = tx.readDocuments(ids.map { users.document(it) }).associate { it.id to it.getString("displayName") }
         val byId = groups.associateBy { it.id }
         val assigned = mutableMapOf<String, MutableList<OrganizationProject>>()
         byId.keys.chunked(10).forEach { chunk ->
-            val docs = projects.whereArrayContainsAny("organizationIds", chunk)
-                .select("ownerUserId", "ownerName", "label", "projectId", "organizationIds").get().await()
-            for (doc in docs.documents) {
+            val query = projects.whereArrayContainsAny("organizationIds", chunk)
+                .select("ownerUserId", "ownerName", "label", "projectId", "organizationIds")
+            for (doc in tx.get(query).get().documents) {
                 val app = doc.toObject(App::class.java)
                 for (id in app.organizationIds) {
                     if (id !in chunk || app.ownerUserId !in byId.getValue(id).memberIds) continue

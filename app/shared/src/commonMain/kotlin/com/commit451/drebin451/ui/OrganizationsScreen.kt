@@ -288,8 +288,10 @@ private fun LazyListScope.projects(
             style = MaterialTheme.typography.bodySmall,
         )
     }
+    // Only the owned project catalog is cached. The roster response has the current assignments.
+    val assignedIds = org.projects.mapTo(mutableSetOf()) { it.appId }
     items(state.projects, key = { "project:${org.id}:${it.id}" }) { app ->
-        val assigned = org.id in app.organizationIds
+        val assigned = app.id in assignedIds
         Row(
             modifier = Modifier.fillMaxWidth().toggleable(
                 value = assigned, enabled = !state.busy, role = Role.Checkbox,

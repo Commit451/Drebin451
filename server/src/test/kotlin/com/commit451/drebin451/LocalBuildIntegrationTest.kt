@@ -2,6 +2,8 @@ package com.commit451.drebin451
 
 import com.commit451.drebin451.apikey.ApiKeys
 import com.commit451.drebin451.firebase.Firebasis
+import com.commit451.drebin451.firebase.forViewer
+import com.commit451.drebin451.firebase.readSnapshot
 import com.commit451.drebin451.model.ApiKey
 import com.commit451.drebin451.model.App
 import com.commit451.drebin451.model.AppVersion
@@ -24,11 +26,13 @@ import com.google.firebase.auth.UserRecord
 import com.google.firebase.cloud.FirestoreClient
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.Assume.assumeTrue
 import java.awt.image.BufferedImage
@@ -43,12 +47,14 @@ import java.time.Duration
 import java.util.zip.ZipInputStream
 import java.util.Date
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Opt-in end-to-end check. Only in-memory emulators on loopback; no FCM calls or real credentials. */
@@ -364,7 +370,22 @@ class LocalBuildIntegrationTest {
             api("$team/members/$viewer", "DELETE", expected = 204)
             auth.deleteUser(viewer)
         }
-        add(viewer)
+        // An old project reference must not carry its assignment into a later membership.
+        val beforeJoin = requireNotNull(Firebasis.getApp(first.appId))
+        val notification = "app-shares/${Firebasis.followTarget(beforeJoin)}"
+        assertEquals(listOf(org.id), beforeJoin.organizationIds)
+        api(game, token = recipient, expected = 403)
+        checkChangingAccess(first.appId, viewer) {
+            api(assignment, "DELETE", expected = 204)
+            add(viewer)
+        }
+        assertTrue(shared().items.isEmpty())
+        assertTrue(api(team, token = recipient).json<Organization>().projects.isEmpty())
+        api(notification, "POST", token = recipient, expected = 404)
+        for (path in listOf(game, "$game/releases", release, "$release/note", file, "$release/download")) {
+            api(path, token = recipient, expected = 403)
+        }
+        api(assignment, "POST", expected = 204)
         add(viewer)
         assertEquals(listOf(uid, viewer), orgs(key).single().members.map { it.uid })
         assertEquals(api(team, token = recipient).json<Organization>(), orgs(recipient).single())
@@ -373,10 +394,10 @@ class LocalBuildIntegrationTest {
         assertTrue(api("apps", token = recipient).json<PaginatedResponse<App>>().items.isEmpty())
         assertTrue(api("shared-apps").json<PaginatedResponse<App>>().items.isEmpty())
         val visible = shared().items.single()
+        assertEquals(uid, visible.ownerUserId)
         assertEquals(listOf(org.name), visible.sharedVia)
         assertTrue(visible.shareId.isEmpty() && visible.organizationIds.isEmpty())
         assertEquals(visible, api(game, token = recipient).json<App>())
-        val notification = "app-shares/${Firebasis.followTarget(requireNotNull(Firebasis.getApp(first.appId)))}"
         assertEquals(visible, api(notification, "POST", token = recipient).json<App>())
         api(notification, "POST", token = outsider, expected = 404)
         api("$game/releases", token = recipient)
@@ -403,6 +424,11 @@ class LocalBuildIntegrationTest {
         val page = shared("?pageSize=1")
         assertEquals(second.appId, page.items.single().id)
         assertEquals(first.appId, shared("?pageSize=1&pageToken=${requireNotNull(page.nextPageToken)}").items.single().id)
+        // Rotating the link must not turn an organization-only viewer into a direct recipient.
+        val oldShare = api("apps/${second.appId}").json<App>().shareId
+        api("apps/${second.appId}/share-id/refresh", "POST")
+        api("app-shares/$oldShare", "POST", token = recipient, expected = 404)
+        assertTrue(api("apps/${second.appId}", token = recipient).json<App>().shareId.isEmpty())
         api("apps/${second.appId}", "DELETE", expected = 204)
         publish()
         api("apps/${second.appId}", token = recipient, expected = 403)
@@ -441,6 +467,29 @@ class LocalBuildIntegrationTest {
         assertTrue(orgs(recipient).isEmpty() && shared().items.isEmpty())
         assertTrue(api(game).json<App>().organizationIds.isEmpty())
         api(file, token = recipient, expected = 403)
+    }
+
+    /** Pause between project and membership reads. Neither side of the change permits access. */
+    private suspend fun checkChangingAccess(appId: String, viewer: String, change: () -> Unit) = coroutineScope {
+        val db = FirestoreClient.getFirestore()
+        val projectRead = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val visible = async(Dispatchers.IO) {
+            db.readSnapshot { tx ->
+                val ref = db.collection("projects").document(appId)
+                val project = requireNotNull(tx.get(ref).get().toObject(App::class.java))
+                projectRead.complete(Unit)
+                check(resume.await(10, TimeUnit.SECONDS)) { "Timed out waiting for roster changes" }
+                project.forViewer(viewer, null, Firebasis.organizations.forProject(tx, project))
+            }
+        }
+        try {
+            withTimeout(10_000) { projectRead.await() }
+            change()
+        } finally {
+            resume.countDown()
+        }
+        assertNull(visible.await(), "An old assignment must not combine with a new membership")
     }
 
     private suspend fun checkRoles(team: String, viewer: String, recipient: String, outsider: String, appId: String) {
