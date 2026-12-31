@@ -36,13 +36,15 @@ internal fun appIconRequest(
 
 internal expect fun ImageRequest.Builder.configurePlatformIcon(sharePreview: Boolean)
 
+internal fun projectIconInitial(projectName: String): Char? = projectName.firstOrNull { !it.isWhitespace() }
+    ?.takeIf { it in 'A'..'Z' || it in 'a'..'z' }
+    ?.lowercaseChar()
+
 /** Never replace an owner-selected or APK-supplied icon with a generated one. */
 internal fun projectIconFallback(imageUrl: String, projectName: String): DrawableResource? {
     if (imageUrl.isNotBlank()) return null
-    val initial = projectName.firstOrNull { !it.isWhitespace() }
-        ?.takeIf { it in 'A'..'Z' || it in 'a'..'z' }
-        ?: return Res.drawable.project_other
-    return Res.allDrawableResources.getValue("project_${initial.lowercaseChar()}")
+    val initial = projectIconInitial(projectName) ?: return Res.drawable.project_other
+    return Res.allDrawableResources.getValue("project_$initial")
 }
 
 @Composable

@@ -1,5 +1,6 @@
 package com.commit451.drebin451.push
 
+import android.graphics.Bitmap
 import com.commit451.drebin451.api.Api
 import com.commit451.drebin451.api.HttpException
 import com.commit451.drebin451.follow.isFollowing
@@ -20,7 +21,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
-data class ReleaseNotification(val title: String, val summary: String, val note: String = "") {
+data class ReleaseNotification(
+    val title: String,
+    val summary: String,
+    val note: String = "",
+    val icon: Bitmap? = null,
+) {
     companion object {
         val Generic = ReleaseNotification("Drebin451", "A new release is available")
     }
@@ -47,6 +53,7 @@ class ReleasePush private constructor(val appId: String, private val target: Sha
         viewerId: String,
         currentFollower: () -> String? = ::followerId,
         getApp: suspend (String) -> App = Api::app,
+        loadIcon: suspend (App) -> Bitmap? = { null },
         getVersion: suspend (String, String) -> AppVersion = Api::appVersion,
     ): ReleaseNotification? {
         if (currentFollower() != viewerId) return null
@@ -73,10 +80,21 @@ class ReleasePush private constructor(val appId: String, private val target: Sha
         if (app.id != appId || version.appId != appId || version.id != target.versionId ||
             version.projectId != app.projectId
         ) return null
+        // Only use artwork from the authorized project, never a URL from the topic.
+        val icon = try {
+            loadIcon(app)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null // A graphics failure shouldn't cost the release notification.
+        }
+        currentCoroutineContext().ensureActive()
+        if (currentFollower() != viewerId) return null
         return ReleaseNotification(
             title = app.displayName,
             summary = "${releaseTitle(version)} • ${version.fileSummary()}",
             note = version.note.trim(),
+            icon = icon,
         )
     }
 }

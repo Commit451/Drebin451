@@ -21,6 +21,7 @@ class Drebin451Application : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        initProjectImageLoader()
         initHomePreferences(this)
         initFollows(this, ::dismissRelease)
         createNotificationChannels()

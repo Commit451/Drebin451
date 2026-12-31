@@ -88,6 +88,27 @@ class ReleasePushTest {
     }
 
     @Test
+    fun artworkOnlyLoadsForAnAuthorizedReleaseAndCannotOutliveItsViewer() = runTest {
+        val denied = push.notification("me", { "me" }, { app }, { fail("No icon for a revoked release") }) { _, _ ->
+            throw HttpException(HttpStatusCode.Forbidden)
+        }
+        assertNull(denied)
+        var viewer: String? = "me"
+        val signedOut = push.notification("me", { viewer }, { app }, { verified ->
+            assertEquals(app, verified)
+            viewer = null
+            null
+        }) { _, _ -> version }
+        assertNull(signedOut)
+        val unavailable = push.notification("me", { "me" }, { app }, { throw IOException() }) { _, _ -> version }
+        assertEquals("Orbit", unavailable?.title)
+        assertNull(unavailable?.icon)
+        assertFailsWith<CancellationException> {
+            push.notification("me", { "me" }, { app }, { throw CancellationException() }) { _, _ -> version }
+        }
+    }
+
+    @Test
     fun timeoutAndNetworkFailuresStayGenericButReplacementCancelsThePost() = runTest {
         val generic = ReleaseNotification("Drebin451", "A new release is available")
         assertEquals(generic, push.notification("me", { "me" }, { app }) { _, _ -> awaitCancellation() })

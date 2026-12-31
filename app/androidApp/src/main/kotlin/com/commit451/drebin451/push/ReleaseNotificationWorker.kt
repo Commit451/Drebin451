@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
@@ -17,7 +18,7 @@ class ReleaseNotificationWorker(context: Context, params: WorkerParameters) : Co
             ?: return Result.failure()
         val viewer = inputData.getString(VIEWER_ID) ?: return Result.failure()
         if (!applicationContext.canNotifyReleases()) return Result.success()
-        val content = push.notification(viewer) ?: return Result.success()
+        val content = push.notification(viewer, loadIcon = applicationContext::releaseIcon) ?: return Result.success()
         if (!isStopped) applicationContext.postRelease(push, content)
         return Result.success()
     }
@@ -43,13 +44,30 @@ internal fun Context.postRelease(push: ReleasePush, content: ReleaseNotification
         .setAutoCancel(true)
         .setContentIntent(tap)
     val expanded = if (content.note.isBlank()) content.summary else "${content.summary}\n${content.note}"
-    val notification = builder(content)
-        .setStyle(NotificationCompat.BigTextStyle().bigText(expanded))
+    val privateBuilder = builder(content)
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setPublicVersion(builder(ReleaseNotification.Generic).build())
-        .build()
+    if (content.icon == null) {
+        privateBuilder.setStyle(NotificationCompat.BigTextStyle().bigText(expanded))
+    } else {
+        // A large icon trails the text. Give releases a leading icon without declaring a chat.
+        fun layout(big: Boolean) = RemoteViews(packageName, R.layout.notification_release).apply {
+            setImageViewBitmap(R.id.release_icon, content.icon)
+            setTextViewText(R.id.release_title, content.title)
+            setTextViewText(R.id.release_body, if (big) expanded else content.summary)
+            if (big) {
+                setInt(R.id.release_title, "setMaxLines", 2)
+                setInt(R.id.release_body, "setMaxLines", 7)
+            }
+        }
+        val compact = layout(big = false)
+        privateBuilder.setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(compact)
+            .setCustomHeadsUpContentView(compact)
+            .setCustomBigContentView(layout(big = true))
+    }
     try {
-        getSystemService(NotificationManager::class.java).notify(id, notification)
+        getSystemService(NotificationManager::class.java).notify(id, privateBuilder.build())
     } catch (_: SecurityException) {
         // Permission may have changed during the lookup.
     }

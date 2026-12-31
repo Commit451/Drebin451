@@ -40,6 +40,15 @@ compose.resources {
     customDirectory("commonMain", prepareSharedResources.flatMap { it.destinationDirectory })
 }
 
+// The notification worker has no Compose UI. Let Android inflate the same branded vectors.
+val prepareNotificationIcons = tasks.register<Sync>("prepareNotificationIcons") {
+    from(prepareSharedResources) { include("drawable/project_*.xml") }
+    filter { line -> line.replace("512dp", "40dp") }
+}
+androidComponents.onVariants { variant ->
+    variant.sources.res?.addGeneratedSourceDirectory(prepareNotificationIcons) { it.destinationDirectory }
+}
+
 abstract class GenerateFirebaseWebConfigTask : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.RELATIVE)
